@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.18)
 cmake_policy(SET CMP0091 NEW)
-project(chrono_sim)
+project(adaptive_control_chrono_sim)
 
 #Add these directories to the search path which are needed find the package files
 LIST(APPEND CMAKE_PREFIX_PATH "${CMAKE_INSTALL_PREFIX}/../Chrono/lib")
@@ -58,7 +58,7 @@ macro(add_example_executable_file target)
   ament_target_dependencies(${target} rclcpp std_msgs std_srvs tf2_ros)
   install(TARGETS
   ${target}
-  DESTINATION ~/ros2_ws/src/chrono_sim/bin)
+  DESTINATION ~/ros2_ws/src/adaptive_control_chrono_sim/bin)
   target_compile_definitions(${target} PUBLIC "CHRONO_DATA_DIR=\"${CHRONO_DATA_DIR}\"") 
   target_compile_options(${target} PUBLIC ${CHRONO_CXX_FLAGS})
   target_link_options(${target} PUBLIC ${CHRONO_LINKER_FLAGS})
@@ -70,7 +70,7 @@ macro(add_active_dev_executable_file target)
   ament_target_dependencies(${target} rclcpp std_msgs std_srvs tf2_ros)
   install(TARGETS
 	${target}
-	DESTINATION ~/ros2_ws/src/chrono_sim/bin)
+	DESTINATION ~/ros2_ws/src/adaptive_control_chrono_sim/bin)
   target_compile_definitions(${target} PUBLIC "CHRONO_DATA_DIR=\"${CHRONO_DATA_DIR}\"") 
   target_compile_options(${target} PUBLIC ${CHRONO_CXX_FLAGS})
   target_link_options(${target} PUBLIC ${CHRONO_LINKER_FLAGS})
@@ -82,7 +82,7 @@ macro(add_experiment_executable_file target)
   ament_target_dependencies(${target} rclcpp std_msgs std_srvs tf2_ros)
   install(TARGETS
 	${target}
-	DESTINATION ~/ros2_ws/src/chrono_sim/bin)
+	DESTINATION ~/ros2_ws/src/adaptive_control_chrono_sim/bin)
   target_compile_definitions(${target} PUBLIC "CHRONO_DATA_DIR=\"${CHRONO_DATA_DIR}\"") 
   target_compile_options(${target} PUBLIC ${CHRONO_CXX_FLAGS})
   target_link_options(${target} PUBLIC ${CHRONO_LINKER_FLAGS})
@@ -94,7 +94,7 @@ macro(add_data_collection_executable_file target)
   ament_target_dependencies(${target} rclcpp std_msgs std_srvs tf2_ros)
   install(TARGETS
 	${target}
-	DESTINATION ~/ros2_ws/src/chrono_sim/bin)
+	DESTINATION ~/ros2_ws/src/adaptive_control_chrono_sim/bin)
   target_compile_definitions(${target} PUBLIC "CHRONO_DATA_DIR=\"${CHRONO_DATA_DIR}\"") 
   target_compile_options(${target} PUBLIC ${CHRONO_CXX_FLAGS})
   target_link_options(${target} PUBLIC ${CHRONO_LINKER_FLAGS})
