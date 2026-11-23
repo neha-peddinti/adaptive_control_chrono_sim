@@ -24,11 +24,11 @@ Rover::Rover(ChSystem* sys, std::shared_ptr<chrono::ChBody> body, std::vector<st
 void Rover::AddMovingPatchesAndCollisions(chrono::vehicle::SCMTerrain mterrain){
 
     m_body->EnableCollision(true);
-    mterrain.AddMovingPatch(m_body, ChVector3d(0, 0, 0), ChVector3d(3, 3, 3));
+    mterrain.AddActiveDomain(m_body, ChVector3d(0, 0, 0), ChVector3d(3, 3, 3));
     
     for(auto wheel : m_wheels){
         wheel->EnableCollision(true);
-        mterrain.AddMovingPatch(wheel, ChVector3d(0, 0, 0), ChVector3d(1, 1, 1));
+        mterrain.AddActiveDomain(wheel, ChVector3d(0, 0, 0), ChVector3d(1, 1, 1));
     }
 };
 

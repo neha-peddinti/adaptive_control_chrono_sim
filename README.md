@@ -7,30 +7,57 @@ Motivation and problem statement are in my lab presentation: https://docs.google
 ## Dependencies & Installation
 
 - **[ROS2 Humble](https://docs.ros.org/en/humble/index.html)**
-- **[Project Chrono](https://projectchrono.org)**: needs the `Irrlicht`, `Parsers`, `ROS`, and `Vehicle` submodules
+- **[Project Chrono](https://projectchrono.org)**: needs the `Irrlicht`, `Parsers`, `ROS`, and `Vehicle` submodules, **plus vehicle models** (see below)
+- **Eigen3** (`sudo apt install libeigen3-dev`)
 - **Python packages**: `numpy`, `pandas`, `matplotlib`
 
 Full install instructions for ROS2 Humble and Project Chrono are in the [TRUSSES Google Drive setup doc](https://docs.google.com/document/d/1gAzgMTsca_4tpOX5p5CMQO-JFgw7EE_JgvhAZQybD40/edit?usp=sharing). Follow those instructions up to but not including creating a new ROS2 Chrono package--clone this repo instead:
 
 ```bash
 cd ~/ros2_ws/src
-git clone git@github.com:TRUSSES/chrono_sim.git
+git clone git@github.com:TRUSSES/adaptive_control_chrono_sim.git
 cd ~/ros2_ws
-colcon build
+source /opt/ros/humble/setup.bash
+colcon build --packages-select adaptive_control_chrono_sim
 ```
+
+### Chrono build requirements
+
+This package targets a recent Chrono release (the API uses `SetReferenceFrame`, `AddActiveDomain`, `chrono_vehicle/ChVehicleDataPath.h`, and `chrono/input_output/ChUtilsInputOutput.h`). Older Chrono versions will not compile it.
+
+When configuring Chrono, make sure these are ON:
+
+```bash
+cmake .. -DCH_ENABLE_MODULE_VEHICLE=ON \
+         -DCH_ENABLE_MODULE_VEHICLE_MODELS=ON \
+         -DCH_ENABLE_MODULE_ROS=ON \
+         -DCH_ENABLE_MODULE_PARSERS=ON \
+         -DCH_ENABLE_MODULE_IRRLICHT=ON
+cmake --build . -j2
+sudo cmake --install .
+sudo ldconfig
+```
+
+Check with `ls /usr/local/lib | grep ChronoModels_vehicle`. If `libChronoModels_vehicle.so` is missing, `find_package(Chrono)` fails with "Chrono libraries not found for both the NDEBUG and DEBUG configurations".
 
 ## Build & source
 
 ```bash
 cd ~/ros2_ws
 source /opt/ros/humble/setup.bash
-colcon build
+colcon build --packages-select adaptive_control_chrono_sim
 source ~/ros2_ws/install/setup.bash
 ```
 
-Experiment C++ files are in `chrono_sim/src/data_collection/`.
+For a clean rebuild: `rm -rf build install log` in `~/ros2_ws` first.
 
-Executables are in `chrono_sim/bin/`.
+Experiment C++ files are in `adaptive_control_chrono_sim/src/data_collection/`.
+
+Executables are installed to `~/ros2_ws/install/adaptive_control_chrono_sim/lib/adaptive_control_chrono_sim/`. Run them with:
+
+```bash
+ros2 run adaptive_control_chrono_sim <executable_name> [args]
+```
 
 ## Chrono information
 **SCMDeformableTerrain soil parameters**
@@ -60,7 +87,7 @@ Extra parameters:
     - Medium R, 3e4 = some noticeable energy dissipation.
     - High R, 1e5 = mushy, heavy damping (mud).
 
-Paper: Serban, Radu, et al. “Real-Time Simulation of Ground Vehicles on Deformable Terrain.” Journal of Computational and Nonlinear Dynamics, vol. 18, no. 8, 4 May 2023, https://doi.org/10.1115/1.4056851.
+Paper: Serban, Radu, et al. "Real-Time Simulation of Ground Vehicles on Deformable Terrain." Journal of Computational and Nonlinear Dynamics, vol. 18, no. 8, 4 May 2023, https://doi.org/10.1115/1.4056851.
 
 For data collection, you manipulate the SCMTerrain stiffness map, and you can also specify a variable height map.
 
@@ -76,23 +103,30 @@ Wheel labels used throughout the repo:
 ## Working Pipelines and How to Run/Add Experiments
 
 - Workflow on personal Mac is: (1) SSH into VM (neha@192.168.207.129) in VS Code, (2) execute experiment files in VS Code terminal, (3) SSH in separate terminal with X11 forwarding (`ssh neha@192.168.207.129 -Y`) and run Python plot scripts in that. You can't do this in a VS Code terminal.
-- To add a new experiment: (1) create new .cpp file in `chrono_sim/src/data_collection/` by copying an existing experiment file and modifying it, (2) add it to `CMakeLists.txt`, (3) re-build and find the executable in `chrono_sim/bin/`, (4) create new file `chrono_sim/scripts/expXX_plot.py` by copying an existing plot script and modify it to show data relevant to the experiment.
+- To add a new experiment:
+    1. Create new .cpp file in `adaptive_control_chrono_sim/src/data_collection/` by copying an existing experiment file and modifying it.
+    2. Add it to the bottom of `CMakeLists.txt`: `add_data_collection_executable_file(expXX_experiment_description)` (no `.cpp` extension).
+    3. Re-build with `colcon build --packages-select adaptive_control_chrono_sim`, source `install/setup.bash`, and run with `ros2 run adaptive_control_chrono_sim expXX_experiment_description`.
+    4. Create new file `adaptive_control_chrono_sim/scripts/expXX_plot.py` by copying an existing plot script and modify it to show data relevant to the experiment.
 - The plotting scripts (Python) and experiment files (C++) all have documentation at the top about how to execute them.
     - Command line arguments for the plot scripts allow you to specify a log file or a specific parameter range (like kphi) to plot multiple experiments on the same graph.
     - Command line arguments for experiment files allow you to specify parameters like speed, desired trajectory, and stiffness map values (this is case-specific; the alternating stiffness bands experiment allows you to specify two different values, etc.).
+- Plot scripts are run from the package root: `cd ~/ros2_ws/src/adaptive_control_chrono_sim` first.
 - Naming conventions: `exp[XX]_experiment_description.cpp` for experiment files, `exp[XX]_plot.py` for plotting scripts.
 - Make sure to add documentation about how to execute (command line args, etc.) for each new file.
 - Note: Don't use Mac for actual data collection since the VM will be slow. Use personal Linux laptop or find a better computer.
 
 ## What Doesn't Work
-- Oscillatory behavior in plots (very high frequency, so trends still show through), likely due to poor PID tuning in `chrono_sim/src/sim_tools/Rover.cpp`.
-- Plotted actual angular velocity in multiple experiments (see Exp 4) is significantly lower than commanded angular velocity, yet the trajectories still seem to be okay. Not sure why--I feel like the trajetories should look worse if this is the case.
+- Oscillatory behavior in plots (very high frequency, so trends still show through), likely due to poor PID tuning in `adaptive_control_chrono_sim/src/sim_tools/Rover.cpp`.
+- Plotted actual angular velocity in multiple experiments (see Exp 4) is significantly lower than commanded angular velocity, yet the trajectories still seem to be okay. Not sure why--I feel like the trajectories should look worse if this is the case.
 - Live plot updates don't work correctly, even in Experiment 4.
 - Log files will be overwritten if an experiment is run with the same parameters. Should change this so new files are made instead of past ones being overwritten.
 
 ## Exp 0: Straight-line motion
 
 **File:** `src/data_collection/exp0_straight_line.cpp`
+
+**Run:** `ros2 run adaptive_control_chrono_sim exp0_straight_line [args]`
 
 Drives the rover straight on uniform terrain with equal wheel velocities.
 Goal was to ensure that velocity, torque, and sinkage signals look reasonable for different stiffness values (e.g. high sinkage for low kphi) before running turning experiments.
@@ -107,6 +141,8 @@ velocity / torque / sinkage, commanded vel, kphi.
 ## Exp 1: Constant angular velocity.
 
 **File:** `src/data_collection/exp1_circle_sinkage.cpp`
+
+**Run:** `ros2 run adaptive_control_chrono_sim exp1_circle_sinkage [args]`
 
 Commands the rover to move in a circle of radius R at constant velocity. 
 Individual wheel velocities are calculated assuming diff-drive on rigid terrain.
@@ -123,6 +159,8 @@ optionally pass specific kphi values as command args)
 
 **File:** `src/data_collection/exp2_sinkage_vs_kphi.cpp`
 
+**Run:** `ros2 run adaptive_control_chrono_sim exp2_sinkage_vs_kphi [args]`
+
 Rover starts at the origin facing +Y and uses a pure-pursuit reactive
 planner to navigate to a goal at (−3, 0), forcing a left turn.
 This is different from Exp 1 because the rover is given a constant goal waypoint, as opposed to a constant angular velocity.
@@ -137,6 +175,8 @@ overlay multiple kphi runs)
 
 **File:** `src/data_collection/exp3_alternating_stiffness.cpp`
 
+**Run:** `ros2 run adaptive_control_chrono_sim exp3_alternating_stiffness [args]`
+
 Rover follows a large S-shaped path (two semicircles) on
 terrain with alternating high/low stiffness bands 2 m wide along X.  The
 rover crosses bands while turning.
@@ -148,6 +188,8 @@ Designed to generate training data.
 ## Exp 3b: Alternating stiffness terrain, more compact S-curve
 
 **File:** `src/data_collection/exp3_alternating_stiffness_curve.cpp`
+
+**Run:** `ros2 run adaptive_control_chrono_sim exp3_alternating_stiffness_curve [args]`
 
 Smaller version of Exp 3a: two semicircles with radius 0.75 m on 1 m wide
 stiffness bands.  The rover crosses three band boundaries during the S-curve
@@ -161,14 +203,15 @@ Use this one instead of Exp 3a. The log files names will be the same as the log 
 
 **File:** `src/data_collection/exp4_concentric_stiffness.cpp`
 
+**Run:** `ros2 run adaptive_control_chrono_sim exp4_concentric_stiffness [args]`
+
 Rover starts at (2.5, 0) and navigates toward the center (0, 0) using pure
 pursuit.  Terrain is divided into 5 concentric rings with stiffness
 decreasing inward.
 
 As the rover spirals inward through progressively softer terrain, sinkage and
 slip dynamics change continuously so the trends in proprioceptive signals are 
-more complicated than in previous experiments, as there are more terrain transitions a
-nd sinkage/other effects accumulate. In practice, the target point will not be on very soft terrain the way it is set up in this experiment, but still useful to see how errors compound as terrain gets softer over time.
+more complicated than in previous experiments, as there are more terrain transitions and sinkage/other effects accumulate. In practice, the target point will not be on very soft terrain the way it is set up in this experiment, but still useful to see how errors compound as terrain gets softer over time.
 
 **Output:** `data_collection/logs/exp4_concentric.csv`
 
@@ -184,7 +227,7 @@ data_collection/
   plots/          ← PNGs saved by the plot scripts, named with experiment number and timestamp.
 ```
 
-All CSVs are written to `~/ros2_ws/src/chrono_sim/data_collection/logs/`
+All CSVs are written to `~/ros2_ws/src/adaptive_control_chrono_sim/data_collection/logs/`
 at runtime; no separate output directory needs to be created.
 
 ## Learning approaches moving forward
@@ -228,14 +271,14 @@ Neural Lander: Stable Drone Landing Control using Learned Dynamics (Shi 2018).
 - DNN learns higher-order dynamics (ground effect for aerial vehicles during landing) on top of
 initial dynamics model.
 
-Neural-Fly Enables Rapid Learning for Agile Flight in Strong Winds (O’Connell 2022).
+Neural-Fly Enables Rapid Learning for Agile Flight in Strong Winds (O'Connell 2022).
 - DNN learns basis functions for UAV dynamics that are wind-independent, and online learn-
 ing adapts to wind conditions in real time by determining coefficients to mix DNN output
 functions.
 
 RMA: Rapid Motor Adaptation for Legged Robots (Kumar, 2021).
 - Learn base policy, then learn adaptation module that estimates extrinsics (environment con-
-figuration) from robot’s past states and actions. Training in sim with fractal terrain generator
+figuration) from robot's past states and actions. Training in sim with fractal terrain generator
 and a range of parameters (mass, friction, etc.).
 - Gap: This is on the controller level (e.g. torque of joint actuators). Using it with a reactive
 planner requires modifying high-level commands to avoid changing the rover controller.
@@ -284,7 +327,7 @@ where modeling the dynamics is an intractable problem.
 wheeled rovers.
 - Existing literature addresses learning on controller-level (e.g. joint commands), but we want
 to learn corrections to high-level path planning commands to avoid modifying the robot con-
-troller. As far as I can see, there’s no work on a module that builds upon a reactive path
+troller. As far as I can see, there's no work on a module that builds upon a reactive path
 planning algorithm.
 - Existing literature also primarily runs experiments in simulation and on hardware on uneven
 terrain, rather than deformable terrain where sinkage is a significant concern.

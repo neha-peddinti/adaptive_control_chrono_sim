@@ -1,6 +1,6 @@
 #include "chrono/physics/ChSystemSMC.h"
-#include "chrono/utils/ChUtilsInputOutput.h"
-#include "chrono_vehicle/ChVehicleModelData.h"
+#include "chrono/input_output/ChUtilsInputOutput.h"
+#include "chrono_vehicle/ChVehicleDataPath.h"
 #include "chrono_vehicle/terrain/SCMTerrain.h"
 #include "chrono/physics/ChLinkMotorRotationTorque.h"
 #include "chrono/physics/ChBodyEasy.h"
