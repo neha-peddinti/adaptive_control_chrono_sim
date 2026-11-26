@@ -79,7 +79,7 @@ endmacro()
 
 # --- examples ---
 add_example_executable_file(rover_example)
-#add_example_executable_file(variable_stiffness_example)
+add_example_executable_file(variable_stiffness_example)
 #add_example_executable_file(reactive_planner_example)
 #add_example_executable_file(spirit_example)   # needs Spirit, not on this branch
 
