@@ -13,9 +13,10 @@ import argparse
 import os
 import sys
 
-HOME = os.path.expanduser("~")
-DEFAULT_LOG = os.path.join(HOME,
-    "ros2_ws/src/chrono_sim/data_collection/logs/circle_experiment.csv")
+PKG_DIR   = os.environ.get("CHRONO_SIM_PKG_DIR",
+                           os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+DEFAULT_LOG = os.path.join(PKG_DIR,
+    "data_collection/logs/circle_experiment.csv")
 
 def print_help():
     print("""

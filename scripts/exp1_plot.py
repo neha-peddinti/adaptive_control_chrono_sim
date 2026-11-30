@@ -167,9 +167,9 @@ def draw(_frame):
         outer_torq = (df["w1_torque"].abs() + df["w3_torque"].abs()) / 2.0
         ax_torq_diff.plot(s, inner_torq - outer_torq, color=color, lw=1.5, label=label)
 
-        ax_lin_vel.plot(s, df["actual_linear_vel"] - df["cmd_linear_vel"],
+        ax_lin_vel.plot(s, df["speed"] - df["cmd_v"],
                         color=color, lw=1.5, label=label)
-        ax_ang_vel.plot(s, df["actual_angular_vel"] - df["cmd_angular_vel"],
+        ax_ang_vel.plot(s, df["yaw_rate"] - df["cmd_omega"],
                         color=color, lw=1.5, label=label)
 
     for ax in [ax_traj, ax_err, ax_sink_inner, ax_sink_outer, ax_sink_diff,

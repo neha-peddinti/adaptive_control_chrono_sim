@@ -21,14 +21,21 @@ Rover::Rover(ChSystem* sys, std::shared_ptr<chrono::ChBody> body, std::vector<st
     }
 };
 
-void Rover::AddMovingPatchesAndCollisions(chrono::vehicle::SCMTerrain mterrain){
+void Rover::AddActiveDomainesAndCollisions(chrono::vehicle::SCMTerrain mterrain){
 
+    // SCM only ray-casts terrain nodes inside these boxes (each step, at the
+    // mesh resolution), so they should just cover each body's possible
+    // contact patch.  The previous 3x3x3 m body box and 1x1x1 m wheel boxes
+    // cast ~32,000 rays per step, mostly over soil the rover never touches.
+    //   body:  0.967 x 0.49 x 0.152 m box  -> 1.1 x 0.6 x 0.4 m domain
+    //   wheel: radius 0.305, width 0.05 (axle = local Y); the box spins with
+    //          the wheel, so x and z cover the full diameter -> 0.75 x 0.2 x 0.75 m
     m_body->EnableCollision(true);
-    mterrain.AddMovingPatch(m_body, ChVector3d(0, 0, 0), ChVector3d(3, 3, 3));
-    
+    mterrain.AddActiveDomain(m_body, ChVector3d(0, 0, 0), ChVector3d(1.1, 0.6, 0.4));
+
     for(auto wheel : m_wheels){
         wheel->EnableCollision(true);
-        mterrain.AddMovingPatch(wheel, ChVector3d(0, 0, 0), ChVector3d(1, 1, 1));
+        mterrain.AddActiveDomain(wheel, ChVector3d(0, 0, 0), ChVector3d(0.75, 0.2, 0.75));
     }
 };
 

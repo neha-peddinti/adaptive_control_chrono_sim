@@ -1,6 +1,6 @@
 // Chrono Packages
 #include "chrono/physics/ChSystemSMC.h"
-#include "chrono/utils/ChUtilsInputOutput.h"
+#include "chrono/input_output/ChUtilsInputOutput.h"
 #include "chrono/collision/bullet/ChCollisionSystemBullet.h"
 #include "chrono_vehicle/terrain/SCMTerrain.h"
 
@@ -20,6 +20,7 @@
 #include "sim_tools/RoverFactory.h"
 #include "sim_tools/Rover.h"
 #include "sim_tools/VariableSoilParams.h"
+#include "sim_tools/ExperimentLogger.h"
 
 using namespace chrono;
 
@@ -28,13 +29,13 @@ using namespace chrono;
 // =============================================================================
 
 // Terrain dimensions
-static const double TERRAIN_LENGTH = 10.0;   // m, along y axis (rover travel direction)
-static const double TERRAIN_WIDTH  = 5.0;    // m, along x axis
+static const double TERRAIN_LENGTH = 10.0;   // m, along x axis (rover travel direction)
+static const double TERRAIN_WIDTH  = 5.0;    // m, along y axis
 static const double MESH_RESOLUTION = 0.02;  // m
 
-// Stiffness values (N/m^3, i.e. Pa/m^2)
-// 4 N/cm^3 = 4e6 N/m^3
-// 2 N/cm^3 = 2e6 N/m^3
+// Bekker Kphi values (Pa/m^n). These are the values actually simulated; an
+// earlier comment said 4e6 / 2e6, which with Kc = 0 would be near-rigid and
+// far outside the 5e3-5e4 range used by the other experiments.
 static const double STIFFNESS_HIGH = 4e3;
 static const double STIFFNESS_LOW  = 2e3;
 
@@ -49,20 +50,19 @@ static const double DAMPING_R      = 3e4;
 
 // Rover geometry
 static const double WHEEL_RADIUS   = 0.305;  // m
-static const double FRONT_AXLE_X   = 0.28;   // m from body center to front axle (y direction)
-static const double REAR_AXLE_X    = -0.28;  // m from body center to rear axle (y direction)
+// Axle offsets along body x (RoverFactory wheel positions are +/-0.40365 in x,
+// +/-0.28 in y; 0.28 is the half-track, not the axle offset).
+static const double FRONT_AXLE_X   = 0.40365;   // m from body center to front axle
+static const double REAR_AXLE_X    = -0.40365;  // m from body center to rear axle
 
 // Stiffness change line
-static const double CHANGE_LINE_X  = 3.0;    // m, imaginary line in y direction
+static const double CHANGE_LINE_X  = 3.0;    // m, line x = 3 (parallel to y axis)
 
 // Goal distance
 static const double GOAL_X         = 6.0;    // m
 
 // Wheel velocity command (rad/s)
 static const double WHEEL_VEL      = 10.0;   // rad/s, all four wheels
-
-// Logging
-static const double LOG_INTERVAL   = 0.1;    // s
 
 // Simulation
 static const double STEP_SIZE      = 0.001;  // s
@@ -127,6 +127,7 @@ void signal_handler(int signum) {
 // =============================================================================
 
 int main(int argc, char* argv[]) {
+    sim_tools::CommonArgs args = sim_tools::ParseCommonArgs(argc, argv);
     rclcpp::init(argc, argv);
 
     std::signal(SIGINT, signal_handler);
@@ -138,7 +139,7 @@ int main(int argc, char* argv[]) {
     ChSystemSMC sys;
     sys.SetGravitationalAcceleration(ChVector3d(0, 0, -9.81));
     auto collsys = chrono_types::make_shared<ChCollisionSystemBullet>();
-    sys.SetNumThreads(4, 8, 1);
+    sys.SetNumThreads(4, 1, 1);   // 4 Chrono threads (SCM ray casting); 1 collision thread: 2 parallel runs fit 8 cores
     collsys->SetNumThreads(4);
     sys.SetCollisionSystem(collsys);
     sys.SetSolverType(ChSolver::Type::BARZILAIBORWEIN);
@@ -159,41 +160,29 @@ int main(int argc, char* argv[]) {
 
     // ------------------------------------------------------------------
     // Create rover
-    // Rover starts at origin, facing positive y direction
+    // Rover starts at origin, facing positive x direction
     // ------------------------------------------------------------------
     ChVector3d rover_start(0.0, 0.0, 0.6);
     RoverFactory roverfactory(&sys);
     auto rover = roverfactory.BuildRover(rover_start, QUNIT, {});
-    rover->AddMovingPatchesAndCollisions(mterrain);
+    rover->AddActiveDomainesAndCollisions(mterrain);
+    sim_tools::CheckWheelOrder(*rover);
 
     // ------------------------------------------------------------------
     // Output CSV
     // ------------------------------------------------------------------
-    std::string output_path = std::string(getenv("HOME")) +
-        "/ros2_ws/src/chrono_sim/data_collection/logs/straight_line_log.csv";
-    std::ofstream log_file(output_path);
-    if (!log_file.is_open()) {
-        std::cerr << "Failed to open log file: " << output_path << std::endl;
-        return 1;
-    }
-
-    log_file << "time_s,"
-             << "pos_x,pos_y,pos_z,"
-             << "heading_rad,"
-             << "vel_x,vel_y,vel_z,"
-             << "cmd_vel_x,"
-             << "vel_error_x,"
-             << "wheel0_ang_vel,wheel1_ang_vel,wheel2_ang_vel,wheel3_ang_vel,"
-             << "wheel0_torque,wheel1_torque,wheel2_torque,wheel3_torque,"
-             << "wheel0_sinkage,wheel1_sinkage,wheel2_sinkage,wheel3_sinkage,"
-             << "stiffness_zone\n";
+    sim_tools::ExperimentLogger logger("straight_line_log", args,
+                                       {"vel_error_x", "stiffness_zone"});
+    if (!logger.IsOpen()) return 1;
 
     // ------------------------------------------------------------------
     // Simulation loop
     // ------------------------------------------------------------------
-    double time           = 0.0;
-    double last_log_time  = -1.0;
+    double time              = 0.0;
     bool   stiffness_changed = false;
+    sim_tools::RoverSampler sampler(*rover, mterrain, WHEEL_RADIUS);
+    sim_tools::PrintTimer   print_timer(1.0);
+    const std::array<double, 4> wheel_cmd = {WHEEL_VEL, WHEEL_VEL, WHEEL_VEL, WHEEL_VEL};
 
     // Compute expected linear velocity from wheel angular velocity
     // v = omega * r
@@ -207,17 +196,13 @@ int main(int argc, char* argv[]) {
         time = sys.GetChTime();
 
         // Current rover state
-        ChVector3d    pos = rover->m_body->GetPos();
-        ChQuaternion<> rot = rover->m_body->GetRot();
-        ChVector3d    vel = rover->m_body->GetPosDt();
+        sim_tools::RoverSample s = sampler.Sample();
+        const ChVector3d& pos = s.pos;
+        const ChVector3d& vel = s.vel;
 
-        // Heading: extract yaw from quaternion
-        ChVector3d euler = rot.GetCardanAnglesXYZ();
-        double heading = euler.z();
-
-        // Front wheel x position = rover body x + FRONT_AXLE_X
+        // Front wheel leading edge x = rover body x + FRONT_AXLE_X + R
         double front_wheel_x = pos.x() + FRONT_AXLE_X + WHEEL_RADIUS;
-        // Rear wheel y position = rover body y + REAR_AXLE_X
+        // Rear axle x = rover body x + REAR_AXLE_X
         double rear_wheel_x  = pos.x() + REAR_AXLE_X;
 
         // Trigger stiffness change when front wheels have fully crossed the line
@@ -231,54 +216,20 @@ int main(int argc, char* argv[]) {
 
         // Command all four wheels at constant velocity
         for (int i = 0; i < 4; i++) {
-            rover->SetWheelDesiredVelocity(i, WHEEL_VEL);
-        }
-
-        // Get wheel states
-        std::vector<double> wheel_ang_vel(4), wheel_torque(4);
-        for (int i = 0; i < 4; i++) {
-            wheel_ang_vel[i] = rover->m_wheel_motors[i]->GetMotorAngleDt();
-            wheel_torque[i]  = rover->m_wheel_motors[i]->GetMotorTorque();
-        }
-
-        // Approximate sinkage per wheel: query terrain height at wheel position
-        // Wheel positions in world frame
-        std::vector<double> wheel_sinkage(4, 0.0);
-        std::vector<ChVector3d> wheel_world_pos(4);
-        for (int i = 0; i < 4; i++) {
-            wheel_world_pos[i] = rover->m_wheels[i]->GetPos();
-            // Sinkage = wheel center height - terrain height - wheel radius
-            double terrain_h = mterrain.GetHeight(wheel_world_pos[i]);
-            double wheel_h   = wheel_world_pos[i].z();
-            wheel_sinkage[i] = std::max(0.0, (terrain_h + WHEEL_RADIUS) - wheel_h);
+            rover->SetWheelDesiredVelocity(i, wheel_cmd[i]);
         }
 
         // Velocity error: actual x velocity vs commanded
         double vel_error_x = vel.x() - cmd_linear_vel;
 
-        // Log at LOG_INTERVAL
-        if (time - last_log_time >= LOG_INTERVAL - 1e-9) {
-            last_log_time = time;
+        if (logger.Due(time))
+            logger.Write(time, s, cmd_linear_vel, 0.0, wheel_cmd,
+                         {vel_error_x, stiffness_changed ? "LOW" : "HIGH"});
 
-            log_file << time << ","
-                     << pos.x() << "," << pos.x() << "," << pos.z() << ","
-                     << heading << ","
-                     << vel.x() << "," << vel.x() << "," << vel.z() << ","
-                     << cmd_linear_vel << ","
-                     << vel_error_x << ","
-                     << wheel_ang_vel[0] << "," << wheel_ang_vel[1] << ","
-                     << wheel_ang_vel[2] << "," << wheel_ang_vel[3] << ","
-                     << wheel_torque[0] << "," << wheel_torque[1] << ","
-                     << wheel_torque[2] << "," << wheel_torque[3] << ","
-                     << wheel_sinkage[0] << "," << wheel_sinkage[1] << ","
-                     << wheel_sinkage[2] << "," << wheel_sinkage[3] << ","
-                     << (stiffness_changed ? "LOW" : "HIGH") << "\n";
-            log_file.flush();
-
+        if (print_timer.Due(time))
             std::cout << "[t=" << time << "s] x=" << pos.x()
                       << " vel_x=" << vel.x()
                       << " zone=" << (stiffness_changed ? "LOW" : "HIGH") << std::endl;
-        }
 
         // Step simulation
         sys.DoStepDynamics(STEP_SIZE);
@@ -290,8 +241,7 @@ int main(int argc, char* argv[]) {
         }
     }
 
-    log_file.close();
-    std::cout << "Simulation complete. Log saved to: " << output_path << std::endl;
+    std::cout << "Simulation complete. Log saved to: " << logger.Path() << std::endl;
 
     rclcpp::shutdown();
 

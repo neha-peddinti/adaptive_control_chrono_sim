@@ -1,6 +1,6 @@
 // Chrono Packages
 #include "chrono/physics/ChSystemSMC.h"
-#include "chrono/utils/ChUtilsInputOutput.h"
+#include "chrono/input_output/ChUtilsInputOutput.h"
 #include "chrono/collision/bullet/ChCollisionSystemBullet.h"
 #include "chrono_vehicle/terrain/SCMTerrain.h"
 
@@ -20,6 +20,7 @@
 // Sim Tools
 #include "sim_tools/RoverFactory.h"
 #include "sim_tools/Rover.h"
+#include "sim_tools/ExperimentLogger.h"
 
 using namespace chrono;
 
@@ -52,7 +53,6 @@ static const double LOOKAHEAD_DIST  = 1.0;    // m pure pursuit lookahead
 static const double MAX_STEER_OMEGA = 1.0;    // rad/s max body angular velocity
 
 static const double STEP_SIZE       = 0.001;  // s
-static const double LOG_INTERVAL    = 0.1;    // s
 static const double SIM_DURATION    = 80.0;   // s, enough for one full lap at 0.2 m/s
 
 // =============================================================================
@@ -114,6 +114,7 @@ double PurePursuitOmega(double px, double py, double heading,
 // =============================================================================
 
 int main(int argc, char* argv[]) {
+    sim_tools::CommonArgs args = sim_tools::ParseCommonArgs(argc, argv);
     rclcpp::init(argc, argv);
     std::signal(SIGINT, signal_handler);
     SetChronoDataPath("/usr/local/share/chrono/data/");
@@ -124,7 +125,7 @@ int main(int argc, char* argv[]) {
     ChSystemSMC sys;
     sys.SetGravitationalAcceleration(ChVector3d(0, 0, -9.81));
     auto collsys = chrono_types::make_shared<ChCollisionSystemBullet>();
-    sys.SetNumThreads(4, 8, 1);
+    sys.SetNumThreads(4, 1, 1);   // 4 Chrono threads (SCM ray casting); 1 collision thread: 2 parallel runs fit 8 cores
     collsys->SetNumThreads(4);
     sys.SetCollisionSystem(collsys);
     sys.SetSolverType(ChSolver::Type::BARZILAIBORWEIN);
@@ -152,7 +153,8 @@ int main(int argc, char* argv[]) {
     RoverFactory roverfactory(&sys);
     auto rover = roverfactory.BuildRover(
         rover_start, QuatFromAngleZ(start_heading), {});
-    rover->AddMovingPatchesAndCollisions(mterrain);
+    rover->AddActiveDomainesAndCollisions(mterrain);
+    sim_tools::CheckWheelOrder(*rover);
 
     // ------------------------------------------------------------------
     // Arc length tracking for ideal position
@@ -168,33 +170,17 @@ int main(int argc, char* argv[]) {
     // ------------------------------------------------------------------
     // Output CSV
     // ------------------------------------------------------------------
-    std::string output_path = std::string(getenv("HOME")) +
-        "/ros2_ws/src/chrono_sim/data_collection/logs/circle_experiment.csv";
-    std::ofstream log_file(output_path);
-    if (!log_file.is_open()) {
-        std::cerr << "Failed to open log file: " << output_path << std::endl;
-        return 1;
-    }
-
-    log_file << "time_s,"
-             << "pos_x,pos_y,pos_z,"
-             << "heading_rad,"
-             << "vel_x,vel_y,vel_z,"
-             << "actual_linear_vel,"
-             << "cmd_linear_vel,cmd_angular_vel,"
-             << "lookahead_x,lookahead_y,"
-             << "ideal_x,ideal_y,"
-             << "trajectory_error,"
-             << "arc_length,"
-             << "wheel0_ang_vel,wheel1_ang_vel,wheel2_ang_vel,wheel3_ang_vel,"
-             << "wheel0_torque,wheel1_torque,wheel2_torque,wheel3_torque,"
-             << "wheel0_sinkage,wheel1_sinkage,wheel2_sinkage,wheel3_sinkage\n";
+    sim_tools::ExperimentLogger logger("circle_experiment", args,
+        {"lookahead_x", "lookahead_y", "ideal_x", "ideal_y",
+         "trajectory_error", "arc_length"});
+    if (!logger.IsOpen()) return 1;
 
     // ------------------------------------------------------------------
     // Simulation loop
     // ------------------------------------------------------------------
-    double time          = 0.0;
-    double last_log_time = -1.0;
+    double time = 0.0;
+    sim_tools::RoverSampler sampler(*rover, mterrain, WHEEL_RADIUS);
+    sim_tools::PrintTimer   print_timer(1.0);
 
     std::cout << "Starting circle experiment (pure pursuit)" << std::endl;
     std::cout << "Circle radius:    " << CIRCLE_RADIUS << "m" << std::endl;
@@ -206,16 +192,9 @@ int main(int argc, char* argv[]) {
     while (!g_terminate_requested.load() && time < SIM_DURATION) {
         time = sys.GetChTime();
 
-        ChVector3d     pos = rover->m_body->GetPos();
-        ChQuaternion<> rot = rover->m_body->GetRot();
-        ChVector3d     vel = rover->m_body->GetPosDt();
-
-        // Heading from quaternion
-        ChVector3d euler = rot.GetCardanAnglesXYZ();
-        double heading = euler.z();
-
-        // Actual linear velocity in xy plane
-        double actual_lin_vel = std::sqrt(vel.x()*vel.x() + vel.y()*vel.y());
+        sim_tools::RoverSample s = sampler.Sample();
+        const ChVector3d& pos = s.pos;
+        double heading = s.heading;
 
         // Arc length
         double dx = pos.x() - prev_x;
@@ -280,66 +259,26 @@ int main(int argc, char* argv[]) {
         double v_left  = (CMD_LINEAR_VEL - cmd_omega * TRACK_WIDTH / 2.0) / WHEEL_RADIUS;
 
         // Wheel indices: 0 → front left, 1 → front right, 2 → rear left, 3 → rear right
-        rover->SetWheelDesiredVelocity(0, v_left);
-        rover->SetWheelDesiredVelocity(1, v_right);
-        rover->SetWheelDesiredVelocity(2, v_left);
-        rover->SetWheelDesiredVelocity(3, v_right);
+        const std::array<double, 4> wheel_cmd = {v_left, v_right, v_left, v_right};
+        for (int i = 0; i < 4; i++)
+            rover->SetWheelDesiredVelocity(i, wheel_cmd[i]);
 
-        if (time - last_log_time >= LOG_INTERVAL - 1e-9) {
-            std::cout << "cmd v_right=" << v_right << " v_left=" << v_left
-                      << " cmd_omega=" << cmd_omega
-                      << " actual w0=" << rover->m_wheel_motors[0]->GetMotorAngleDt()
-                      << " actual w2=" << rover->m_wheel_motors[2]->GetMotorAngleDt()
-                      << " heading=" << heading << std::endl;
-        }
+        if (logger.Due(time))
+            logger.Write(time, s, CMD_LINEAR_VEL, cmd_omega, wheel_cmd,
+                         {lx, ly, ideal_x, ideal_y, traj_error, arc_length});
 
-        // Wheel states
-        std::vector<double> wheel_ang_vel(4), wheel_torque(4);
-        for (int i = 0; i < 4; i++) {
-            wheel_ang_vel[i] = rover->m_wheel_motors[i]->GetMotorAngleDt();
-            wheel_torque[i]  = rover->m_wheel_motors[i]->GetMotorTorque();
-        }
-
-        // Sinkage
-        std::vector<double> wheel_sinkage(4, 0.0);
-        for (int i = 0; i < 4; i++) {
-            double wheel_bottom = rover->m_wheels[i]->GetPos().z() - WHEEL_RADIUS;
-            wheel_sinkage[i] = std::max(0.0, -wheel_bottom);
-        }
-
-        // Log
-        if (time - last_log_time >= LOG_INTERVAL - 1e-9) {
-            last_log_time = time;
-            log_file << time << ","
-                     << pos.x() << "," << pos.y() << "," << pos.z() << ","
-                     << heading << ","
-                     << vel.x() << "," << vel.y() << "," << vel.z() << ","
-                     << actual_lin_vel << ","
-                     << CMD_LINEAR_VEL << "," << cmd_omega << ","
-                     << lx << "," << ly << ","
-                     << ideal_x << "," << ideal_y << ","
-                     << traj_error << ","
-                     << arc_length << ","
-                     << wheel_ang_vel[0] << "," << wheel_ang_vel[1] << ","
-                     << wheel_ang_vel[2] << "," << wheel_ang_vel[3] << ","
-                     << wheel_torque[0] << "," << wheel_torque[1] << ","
-                     << wheel_torque[2] << "," << wheel_torque[3] << ","
-                     << wheel_sinkage[0] << "," << wheel_sinkage[1] << ","
-                     << wheel_sinkage[2] << "," << wheel_sinkage[3] << "\n";
-            log_file.flush();
-
+        if (print_timer.Due(time))
             std::cout << "[t=" << time << "s]"
                       << " pos=(" << pos.x() << "," << pos.y() << ")"
                       << " heading=" << heading
                       << " omega=" << cmd_omega
+                      << " v_left=" << v_left << " v_right=" << v_right
                       << " err=" << traj_error << std::endl;
-        }
 
         sys.DoStepDynamics(STEP_SIZE);
     }
 
-    log_file.close();
-    std::cout << "Simulation complete. Log: " << output_path << std::endl;
+    std::cout << "Simulation complete. Log: " << logger.Path() << std::endl;
     rclcpp::shutdown();
     return 0;
 }

@@ -1,6 +1,5 @@
 #include "chrono/physics/ChSystemSMC.h"
-#include "chrono/utils/ChUtilsInputOutput.h"
-#include "chrono_vehicle/ChVehicleModelData.h"
+#include "chrono/input_output/ChUtilsInputOutput.h"
 #include "chrono_vehicle/terrain/SCMTerrain.h"
 #include "chrono/physics/ChLinkMotorRotationTorque.h"
 #include "chrono/physics/ChBodyEasy.h"
@@ -31,7 +30,7 @@ public:
     
     /// @brief Enables collisions for all of the collision bodies of the robot (body, and legs), and creates SCM moving patches for each of them.
     /// @param mterrain The SCM terrain
-    void AddMovingPatchesAndCollisions(chrono::vehicle::SCMTerrain mterrain);
+    void AddActiveDomainesAndCollisions(chrono::vehicle::SCMTerrain mterrain);
 
     
 

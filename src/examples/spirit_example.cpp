@@ -1,6 +1,6 @@
 //Chrono Packages
 #include "chrono/physics/ChSystemSMC.h"
-#include "chrono/utils/ChUtilsInputOutput.h"
+#include "chrono/input_output/ChUtilsInputOutput.h"
 #include "chrono/collision/bullet/ChCollisionSystemBullet.h"
 #include "chrono_vehicle/wheeled_vehicle/ChWheeledVehicleVisualSystemIrrlicht.h"
 #include "chrono_vehicle/terrain/SCMTerrain.h"
@@ -109,7 +109,7 @@ int main(int argc, char* argv[]) {
     std::unique_ptr<Spirit> spirit0 = Spiritfactory.BuildSpirit(Spirit_position, Q_ROTATE_Z_TO_Y, truss_positions, probe_positions);
 
     //Turn on collisions with the terrain and create moving patches for the robot
-    spirit0->AddMovingPatchesAndCollisions(mterrain);
+    spirit0->AddActiveDomainesAndCollisions(mterrain);
     spirit0->LockTrussEndPosition(0, ChVector3d(0, 1, 0));
 
     //Create visualization of chrono simulation

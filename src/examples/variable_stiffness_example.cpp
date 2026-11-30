@@ -1,6 +1,6 @@
 //Chrono Packages
 #include "chrono/physics/ChSystemSMC.h"
-#include "chrono/utils/ChUtilsInputOutput.h"
+#include "chrono/input_output/ChUtilsInputOutput.h"
 #include "chrono/collision/bullet/ChCollisionSystemBullet.h"
 #include "chrono_vehicle/wheeled_vehicle/ChWheeledVehicleVisualSystemIrrlicht.h"
 #include "chrono_vehicle/terrain/SCMTerrain.h"
@@ -16,6 +16,7 @@
 #include "sim_tools/RoverFactory.h"
 #include "sim_tools/Rover.h"
 #include "sim_tools/VariableSoilParams.h"
+#include "sim_tools/Paths.h"
 
 using namespace chrono;
 using namespace chrono::irrlicht;
@@ -73,8 +74,8 @@ int main(int argc, char* argv[]) {
     mterrain.Initialize(length, width, mesh_resolution);
 
     //Variable soil properties
-    std::string stiffness_map_filepath = std::string(getenv("HOME"))+"/ros2_ws/src/chrono_sim/scripts/map.csv";
-    std::string texture_map_filepath = std::string(getenv("HOME"))+"/ros2_ws/src/chrono_sim/scripts/Map.png";
+    std::string stiffness_map_filepath = sim_tools::PackagePath("scripts/map.csv");
+    std::string texture_map_filepath = sim_tools::PackagePath("scripts/Map.png");
 
     auto my_params = chrono_types::make_shared<VariableSoilParams>(stiffness_map_filepath);
     mterrain.RegisterSoilParametersCallback(my_params);
@@ -105,7 +106,7 @@ int main(int argc, char* argv[]) {
     RoverFactory RoverFactory(&sys);
 
     auto rover0 = RoverFactory.BuildRover(Rover_position, QUNIT, std::vector<ChVector3d>{});
-    rover0->AddMovingPatchesAndCollisions(mterrain);
+    rover0->AddActiveDomainesAndCollisions(mterrain);
 
 
     //Create visualization of chrono simulation

@@ -12,8 +12,8 @@ Usage:
     python3 plot_rover.py [--stiffness path/to/stiffness.csv] [--log path/to/log.csv]
 
 Defaults:
-    stiffness: ~/ros2_ws/src/chrono_sim/scripts/stiffness_straight_line.csv
-    log:       ~/ros2_ws/src/chrono_sim/data_collection/straight_line_log.csv
+    stiffness: <pkg>/scripts/stiffness_straight_line.csv
+    log:       <pkg>/data_collection/straight_line_log.csv
 
 Requires X11 forwarding: ssh -Y username@vm-ip
 """
@@ -31,11 +31,12 @@ import argparse
 # =============================================================================
 # Defaults
 # =============================================================================
-HOME = os.path.expanduser("~")
-DEFAULT_LOG_PATH = os.path.join(HOME,
-    "ros2_ws/src/chrono_sim/data_collection/logs/straight_line_log.csv")
-DEFAULT_STIFFNESS_PATH = os.path.join(HOME,
-    "ros2_ws/src/chrono_sim/scripts/maps/stiffness_straight_line.csv")
+PKG_DIR   = os.environ.get("CHRONO_SIM_PKG_DIR",
+                           os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+DEFAULT_LOG_PATH = os.path.join(PKG_DIR,
+    "data_collection/logs/straight_line_log.csv")
+DEFAULT_STIFFNESS_PATH = os.path.join(PKG_DIR,
+    "scripts/maps/stiffness_straight_line.csv")
 
 REFRESH_INTERVAL  = 0.5
 WHEEL_LABELS      = ['FR(0)', 'RR(1)', 'FL(2)', 'RL(3)']
@@ -137,7 +138,7 @@ def main():
             verr = df['vel_error_x']
             head = df['heading_rad']
             zone = df['stiffness_zone']
-            cmd_vel = df['cmd_vel_x'].iloc[0]
+            cmd_vel = df['cmd_v'].iloc[0]
 
             high_mask = zone == 'HIGH'
             low_mask  = zone == 'LOW'
@@ -147,7 +148,7 @@ def main():
                 pre = df[high_mask]
                 if len(pre) > 5:
                     predicted_torque = {
-                        i: pre[f'wheel{i}_torque'].mean()
+                        i: pre[f'w{i}_torque'].mean()
                         for i in range(4)
                     }
 
@@ -206,7 +207,7 @@ def main():
             ax_angvel.set_xlabel("time (s)")
             ax_angvel.set_ylabel("rad/s")
             for i, (lbl, col) in enumerate(zip(WHEEL_LABELS, WHEEL_COLORS)):
-                ax_angvel.plot(t, df[f'wheel{i}_ang_vel'],
+                ax_angvel.plot(t, df[f'w{i}_ang_vel'],
                                color=col, linewidth=1, label=f'actual {lbl}')
             ax_angvel.axhline(CMD_WHEEL_VEL, color='k', linestyle='--',
                               linewidth=1.2, label='predicted (cmd)')
@@ -235,7 +236,7 @@ def main():
             ax_torque.set_xlabel("time (s)")
             ax_torque.set_ylabel("Nm")
             for i, (lbl, col) in enumerate(zip(WHEEL_LABELS, WHEEL_COLORS)):
-                ax_torque.plot(t, df[f'wheel{i}_torque'],
+                ax_torque.plot(t, df[f'w{i}_torque'],
                                color=col, linewidth=1, label=f'actual {lbl}')
                 if predicted_torque is not None:
                     ax_torque.axhline(predicted_torque[i], color=col,
@@ -255,7 +256,7 @@ def main():
             ax_sink.set_xlabel("time (s)")
             ax_sink.set_ylabel("m")
             for i, (lbl, col) in enumerate(zip(WHEEL_LABELS, WHEEL_COLORS)):
-                ax_sink.plot(t, df[f'wheel{i}_sinkage'],
+                ax_sink.plot(t, df[f'w{i}_sinkage'],
                              color=col, linewidth=1, label=lbl)
             if change_time is not None:
                 ax_sink.axvline(change_time, color='orange',

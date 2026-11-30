@@ -25,9 +25,10 @@ import os
 import argparse
 from datetime import datetime
 
-HOME      = os.path.expanduser("~")
-LOGS_DIR  = os.path.join(HOME, "ros2_ws/src/chrono_sim/data_collection/logs")
-PLOTS_DIR = os.path.join(HOME, "ros2_ws/src/chrono_sim/data_collection/plots")
+PKG_DIR   = os.environ.get("CHRONO_SIM_PKG_DIR",
+                           os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+LOGS_DIR  = os.path.join(PKG_DIR, "data_collection/logs")
+PLOTS_DIR = os.path.join(PKG_DIR, "data_collection/plots")
 
 WHEEL_LABELS = ['FL(0)', 'FR(1)', 'RL(2)', 'RR(3)']
 WHEEL_COLORS = ['blue', 'red', 'cyan', 'orange']
@@ -104,10 +105,10 @@ def plot_single(df, title="Exp2: Sinkage vs Kphi"):
     t       = df['time_s']
     heading = df['heading_rad']
     asym    = df['sinkage_asymmetry']
-    cmd_v   = df['cmd_linear_vel']
-    act_v   = df['actual_linear_vel']
-    cmd_w   = df['cmd_angular_vel']
-    act_w   = df['actual_angular_vel']
+    cmd_v   = df['cmd_v']
+    act_v   = df['speed']
+    cmd_w   = df['cmd_omega']
+    act_w   = df['yaw_rate']
 
     # --- Per-wheel sinkage (smoothed) ---
     ax_sink.set_title(f"Per-Wheel Sinkage")

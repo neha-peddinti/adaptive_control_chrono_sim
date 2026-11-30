@@ -10,16 +10,18 @@
 // error, heading error) so that adaptation_module.py can train a corrector.
 //
 // Path (Z-up frame):
-//   Two semicircles whose diameters lie along the X axis (Y=0 line), forming
-//   an S-shape.  With radius R = 4 m:
-//     Arc 1 (CW):  center (-4, 0), from (-8, 0) through (-4, +4) to (0, 0)
-//     Arc 2 (CCW): center (+4, 0), from ( 0, 0) through (+4, -4) to (8, 0)
-//   Entry heading: +Y (north).  Exit heading: +Y.
-//   The rover crosses every stiffness band in X while turning, exposing both
-//   geometry- and terrain-induced sinkage asymmetry with reversed chirality.
+//   A 4-point polyline (see WAYPOINTS) tracked with pure pursuit, forming a
+//   zig-zag "S":
+//     (-7, 0) -> (-2, +2) -> (+2, -2) -> (+7, 0)
+//   Segment headings: +21.8 deg, -45 deg, +21.8 deg.
+//   Start heading: +X (0 rad).  The rover makes a gentle left onto segment 1,
+//   a ~67 deg RIGHT turn at (-2, 2), and a ~67 deg LEFT turn at (2, -2).
+//   The rover crosses every stiffness band in X, so it sees transitions both
+//   while turning and on straight stretches, with both turn directions.
 //
 // Usage:
 //   ./exp3_alternating_stiffness [kphi_high] [kphi_low] [band_width_m]
+//       [--run-id ID] [--estimator NAME] [--log-hz HZ]
 //
 // Defaults:
 //   kphi_high  = 50000  Pa/m^n  (stiff)
@@ -36,12 +38,12 @@
 //   ./exp3_alternating_stiffness 50000  5000 1.0   # fine bands
 //   ./exp3_alternating_stiffness 50000  5000 3.0   # coarse bands
 //
-// Outputs:
-//   data_collection/logs/exp3_kphi<high>_<low>_bw<bw>.csv
+// Outputs (base columns: see sim_tools/ExperimentLogger.h):
+//   data_collection/logs/exp3_kphi<high>_<low>_bw<bw>[_<run_id>].csv
 
 // Chrono
 #include "chrono/physics/ChSystemSMC.h"
-#include "chrono/utils/ChUtilsInputOutput.h"
+#include "chrono/input_output/ChUtilsInputOutput.h"
 #include "chrono/collision/bullet/ChCollisionSystemBullet.h"
 #include "chrono_vehicle/terrain/SCMTerrain.h"
 
@@ -62,6 +64,7 @@
 // Sim Tools
 #include "sim_tools/RoverFactory.h"
 #include "sim_tools/Rover.h"
+#include "sim_tools/ExperimentLogger.h"
 
 using namespace chrono;
 
@@ -93,8 +96,8 @@ static const double TRACK_WIDTH     = 0.56;   // m
 struct Waypoint { double x, y; };
 static const std::vector<Waypoint> WAYPOINTS = {
     {-7.0,  0.0},   // 0: start (on Y=0 centerline)
-    {-2.0,  2.0},   // 1: top of S    (left turn)
-    { 2.0, -2.0},   // 2: bottom of S (right turn)
+    {-2.0,  2.0},   // 1: top of S    (rover turns RIGHT here)
+    { 2.0, -2.0},   // 2: bottom of S (rover turns LEFT here)
     { 7.0,  0.0},   // 3: end  (back on Y=0 centerline)
 };
 static const double START_HEADING    = 0.0;    // rad — facing +X
@@ -103,7 +106,6 @@ static const double WAYPOINT_TOLERANCE = 0.3;  // m
 
 // Simulation
 static const double STEP_SIZE    = 0.001;   // s
-static const double LOG_INTERVAL = 0.1;     // s
 static const double SIM_DURATION = 180.0;   // s safety cutoff
 
 // =============================================================================
@@ -205,9 +207,10 @@ double NormalizeAngle(double a) {
 // =============================================================================
 
 int main(int argc, char* argv[]) {
-    if (argc > 1) KPHI_HIGH  = std::stod(argv[1]);
-    if (argc > 2) KPHI_LOW   = std::stod(argv[2]);
-    if (argc > 3) BAND_WIDTH = std::stod(argv[3]);
+    sim_tools::CommonArgs args = sim_tools::ParseCommonArgs(argc, argv);
+    if (args.positional.size() > 0) KPHI_HIGH  = std::stod(args.positional[0]);
+    if (args.positional.size() > 1) KPHI_LOW   = std::stod(args.positional[1]);
+    if (args.positional.size() > 2) BAND_WIDTH = std::stod(args.positional[2]);
 
     rclcpp::init(argc, argv);
     std::signal(SIGINT, signal_handler);
@@ -226,7 +229,7 @@ int main(int argc, char* argv[]) {
     ChSystemSMC sys;
     sys.SetGravitationalAcceleration(ChVector3d(0, 0, -9.81));
     auto collsys = chrono_types::make_shared<ChCollisionSystemBullet>();
-    sys.SetNumThreads(4, 8, 1);
+    sys.SetNumThreads(4, 1, 1);   // 4 Chrono threads (SCM ray casting); 1 collision thread: 2 parallel runs fit 8 cores
     collsys->SetNumThreads(4);
     sys.SetCollisionSystem(collsys);
     sys.SetSolverType(ChSolver::Type::BARZILAIBORWEIN);
@@ -250,48 +253,33 @@ int main(int argc, char* argv[]) {
     RoverFactory roverfactory(&sys);
     auto rover = roverfactory.BuildRover(
         rover_start, QuatFromAngleZ(START_HEADING), {});
-    rover->AddMovingPatchesAndCollisions(mterrain);
+    rover->AddActiveDomainesAndCollisions(mterrain);
+    sim_tools::CheckWheelOrder(*rover);
 
     // ------------------------------------------------------------------
     // Output CSV
     // ------------------------------------------------------------------
-    std::ostringstream fname;
-    fname << std::string(getenv("HOME"))
-          << "/ros2_ws/src/chrono_sim/data_collection/logs/exp3_kphi"
-          << std::fixed << std::setprecision(0) << KPHI_HIGH << "_"
-          << KPHI_LOW << "_bw" << std::setprecision(1) << BAND_WIDTH << ".csv";
+    std::ostringstream stem;
+    stem << "exp3_kphi" << std::fixed << std::setprecision(0) << KPHI_HIGH << "_"
+         << KPHI_LOW << "_bw" << std::setprecision(1) << BAND_WIDTH;
 
-    std::ofstream log_file(fname.str());
-    if (!log_file.is_open()) {
-        std::cerr << "Failed to open log file: " << fname.str() << "\n";
-        return 1;
-    }
+    sim_tools::ExperimentLogger logger(stem.str(), args,
+        {"cross_track_error", "heading_error", "ref_heading", "waypoint_idx",
+         "dist_to_waypoint",
+         "left_avg_sinkage", "right_avg_sinkage", "sinkage_diff_lr",
+         "torque_left_avg", "torque_right_avg", "torque_diff_lr",
+         "cum_left_sinkage", "cum_right_sinkage", "cum_sinkage_diff",
+         "vel_residual", "kphi_at_rover", "band_idx",
+         "kphi_high", "kphi_low", "band_width"});
+    if (!logger.IsOpen()) return 1;
 
-    // Columns
-    log_file << "time_s,"
-             << "pos_x,pos_y,pos_z,"
-             << "heading_rad,"
-             << "vel_x,vel_y,"
-             << "actual_lin_vel,actual_ang_vel,"
-             << "cmd_lin_vel,cmd_ang_vel,"
-             << "cross_track_error,heading_error,"
-             << "ref_heading,waypoint_idx,"
-             << "dist_to_waypoint,"
-             << "w0_ang_vel,w1_ang_vel,w2_ang_vel,w3_ang_vel,"
-             << "w0_torque,w1_torque,w2_torque,w3_torque,"
-             << "w0_sinkage,w1_sinkage,w2_sinkage,w3_sinkage,"
-             << "left_avg_sinkage,right_avg_sinkage,sinkage_diff_lr,"
-             << "torque_left_avg,torque_right_avg,torque_diff_lr,"
-             << "cum_left_sinkage,cum_right_sinkage,cum_sinkage_diff,"
-             << "vel_residual,"
-             << "kphi_at_rover,band_idx,"
-             << "kphi_high,kphi_low,band_width\n";
+    sim_tools::RoverSampler sampler(*rover, mterrain, WHEEL_RADIUS);
+    sim_tools::PrintTimer   print_timer(1.0);
 
     // ------------------------------------------------------------------
     // Simulation state
     // ------------------------------------------------------------------
     int    current_wp       = 1;       // index into WAYPOINTS (start tracking from wp1)
-    double last_log_t       = -1.0;
     double cum_left_sink    =  0.0;    // ∫ left_avg_sinkage dt
     double cum_right_sink   =  0.0;    // ∫ right_avg_sinkage dt
     bool   goal_reached     = false;
@@ -310,16 +298,10 @@ int main(int argc, char* argv[]) {
         double time = sys.GetChTime();
 
         // ---- rover state ----
-        ChVector3d     pos = rover->m_body->GetPos();
-        ChQuaternion<> rot = rover->m_body->GetRot();
-        ChVector3d     vel = rover->m_body->GetPosDt();
-
-        double px      = pos.x();
-        double py      = pos.y();
-        double heading = rot.GetCardanAnglesXYZ().z();
-
-        double actual_lin_vel = std::hypot(vel.x(), vel.y());
-        double actual_ang_vel = rover->m_body->GetAngVelParent().z();
+        sim_tools::RoverSample s = sampler.Sample();
+        double px      = s.pos.x();
+        double py      = s.pos.y();
+        double heading = s.heading;
 
         // ---- waypoint management ----
         double dist_to_wp = std::hypot(px - WAYPOINTS[current_wp].x,
@@ -366,22 +348,13 @@ int main(int argc, char* argv[]) {
         double v_left  = (cmd_v - cmd_omega * TRACK_WIDTH / 2.0) / WHEEL_RADIUS;
 
         // 0=FL, 1=FR, 2=RL, 3=RR
-        rover->SetWheelDesiredVelocity(0, v_left);
-        rover->SetWheelDesiredVelocity(1, v_right);
-        rover->SetWheelDesiredVelocity(2, v_left);
-        rover->SetWheelDesiredVelocity(3, v_right);
+        const std::array<double, 4> wheel_cmd = {v_left, v_right, v_left, v_right};
+        for (int i = 0; i < 4; i++)
+            rover->SetWheelDesiredVelocity(i, wheel_cmd[i]);
 
         // ---- wheel states ----
-        double w_ang_vel[4], w_torque[4], w_sinkage[4];
-        for (int i = 0; i < 4; i++) {
-            w_ang_vel[i] = rover->m_wheel_motors[i]->GetMotorAngleDt();
-            w_torque[i]  = rover->m_wheel_motors[i]->GetMotorTorque();
-
-            double wheel_z   = rover->m_wheels[i]->GetPos().z();
-            // GetHeight returns the deformed surface (≈ wheel_z − R), so comparing
-            // against it cancels out. Instead measure drop from nominal riding height.
-            w_sinkage[i]     = std::max(0.0, WHEEL_RADIUS - wheel_z);
-        }
+        const auto& w_torque  = s.wheel_torque;
+        const auto& w_sinkage = s.wheel_sinkage;
 
         // Left  = wheels 0 (FL) and 2 (RL)
         // Right = wheels 1 (FR) and 3 (RR)
@@ -393,7 +366,7 @@ int main(int argc, char* argv[]) {
         double torque_right   = (std::abs(w_torque[1]) + std::abs(w_torque[3])) / 2.0;
         double torque_diff    = torque_right - torque_left;      // + = right works harder
 
-        double vel_residual   = actual_lin_vel - cmd_v;          // < 0 = terrain slows rover
+        double vel_residual   = s.speed - cmd_v;          // < 0 = terrain slows rover
 
         // ---- cumulative sinkage (every sim step) ----
         cum_left_sink  += left_avg_sink  * STEP_SIZE;
@@ -405,32 +378,16 @@ int main(int argc, char* argv[]) {
         int    band_at_rover = soil_cb->BandIdx(px);
 
         // ---- logging ----
-        if (time - last_log_t >= LOG_INTERVAL - 1e-9) {
-            last_log_t = time;
+        if (logger.Due(time))
+            logger.Write(time, s, cmd_v, cmd_omega, wheel_cmd,
+                         {cte, heading_err, ref_heading, current_wp, dist_to_wp,
+                          left_avg_sink, right_avg_sink, sinkage_diff,
+                          torque_left, torque_right, torque_diff,
+                          cum_left_sink, cum_right_sink, cum_sinkage_diff,
+                          vel_residual, kphi_at_rover, band_at_rover,
+                          KPHI_HIGH, KPHI_LOW, BAND_WIDTH});
 
-            log_file << time << ","
-                     << px << "," << py << "," << pos.z() << ","
-                     << heading << ","
-                     << vel.x() << "," << vel.y() << ","
-                     << actual_lin_vel << "," << actual_ang_vel << ","
-                     << cmd_v << "," << cmd_omega << ","
-                     << cte << "," << heading_err << ","
-                     << ref_heading << "," << current_wp << ","
-                     << dist_to_wp << ","
-                     << w_ang_vel[0] << "," << w_ang_vel[1] << ","
-                     << w_ang_vel[2] << "," << w_ang_vel[3] << ","
-                     << w_torque[0] << "," << w_torque[1] << ","
-                     << w_torque[2] << "," << w_torque[3] << ","
-                     << w_sinkage[0] << "," << w_sinkage[1] << ","
-                     << w_sinkage[2] << "," << w_sinkage[3] << ","
-                     << left_avg_sink << "," << right_avg_sink << "," << sinkage_diff << ","
-                     << torque_left << "," << torque_right << "," << torque_diff << ","
-                     << cum_left_sink << "," << cum_right_sink << "," << cum_sinkage_diff << ","
-                     << vel_residual << ","
-                     << kphi_at_rover << "," << band_at_rover << ","
-                     << KPHI_HIGH << "," << KPHI_LOW << "," << BAND_WIDTH << "\n";
-            log_file.flush();
-
+        if (print_timer.Due(time))
             std::cout << "[t=" << std::fixed << std::setprecision(1) << time << "s]"
                       << " pos=(" << std::setprecision(2) << px << "," << py << ")"
                       << " wp=" << current_wp
@@ -438,17 +395,15 @@ int main(int argc, char* argv[]) {
                       << " h_err=" << heading_err
                       << " cum_diff=" << cum_sinkage_diff
                       << " kphi=" << std::setprecision(0) << kphi_at_rover << "\n";
-        }
 
         if (goal_reached) break;
 
         sys.DoStepDynamics(STEP_SIZE);
     }
 
-    log_file.close();
     if (!goal_reached)
         std::cout << "Simulation ended before reaching final waypoint.\n";
-    std::cout << "Done. Log saved to: " << fname.str() << "\n";
+    std::cout << "Done. Log saved to: " << logger.Path() << "\n";
 
     rclcpp::shutdown();
     return 0;

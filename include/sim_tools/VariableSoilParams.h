@@ -1,4 +1,4 @@
-#include "chrono/utils/ChUtilsInputOutput.h"
+#include "chrono/input_output/ChUtilsInputOutput.h"
 #include "chrono_vehicle/terrain/SCMTerrain.h"
 #include "sim_tools/KDTree.h"
 #include "sim_tools/GroundStiffness.h"

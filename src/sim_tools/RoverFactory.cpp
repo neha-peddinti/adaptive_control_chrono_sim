@@ -1,4 +1,5 @@
 #include "sim_tools/RoverFactory.h"
+#include "sim_tools/Paths.h"
 
 RoverFactory::RoverFactory(ChSystem* sys){
     m_sys = sys;
@@ -72,7 +73,7 @@ std::shared_ptr<chrono::ChBody> RoverFactory::BuildSimpleBody(){
     body = chrono_types::make_shared<ChBodyEasyBox>(.967, .49, .152, 10, true, true, body_material);
     body->SetPos(m_Rover_pos+ChVector3d(0, 0, 0));
     body->SetMass(body_mass);
-    std::string texture_body_filepath = std::string(getenv("HOME"))+"/ros2_ws/src/chrono_sim/meshes/aluminium.png";
+    std::string texture_body_filepath = sim_tools::PackagePath("meshes/aluminium.png");
     body->GetVisualShape(0)->SetTexture(texture_body_filepath);
     body->SetInertia(body_inertia);
     body->EnableCollision(false);
@@ -91,7 +92,7 @@ std::shared_ptr<chrono::ChBody> RoverFactory::BuildBody() {
     std::shared_ptr<chrono::ChVisualShapeTriangleMesh> body_vis_shape = chrono_types::make_shared<ChVisualShapeTriangleMesh>();
     body_vis_shape->SetMesh(body_trimesh);
     //body_vis_shape->SetColor(ChColor(0.3f, 0.3f, 0.3f));
-    std::string texture_body_filepath = std::string(getenv("HOME"))+"/ros2_ws/src/chrono_sim/meshes/wheel.png";
+    std::string texture_body_filepath = sim_tools::PackagePath("meshes/wheel.png");
 
     body_vis_shape->SetTexture(texture_body_filepath);
     body->AddVisualShape(body_vis_shape);
@@ -112,7 +113,7 @@ std::shared_ptr<chrono::ChBody> RoverFactory::BuildSimpleWheel(const ChVector3d&
     std::shared_ptr<chrono::ChBody> wheel;
     wheel = chrono_types::make_shared<ChBodyEasyCylinder>(chrono::ChAxis::Y,.305, .05, 100, true, true, wheel_material);
     m_sys->Add(wheel);
-    std::string texture_wheel_filepath = std::string(getenv("HOME"))+"/ros2_ws/src/chrono_sim/meshes/wheel.png";
+    std::string texture_wheel_filepath = sim_tools::PackagePath("meshes/wheel.png");
     //wheel->GetVisualShape(0)->SetColor(ChColor(0.3f, 0.3f, 0.3f));
     
     wheel->GetVisualShape(0)->SetTexture(texture_wheel_filepath);

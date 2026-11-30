@@ -5,7 +5,7 @@ from pathlib import Path
 
 # --- Load CSV file ---
 test_name = "simple_success"
-file_path = Path.home() / "ros2_ws" / "src" / "chrono_sim" / "scripts" / f"{test_name}_output_data.csv"
+file_path = Path(__file__).resolve().parent / f"{test_name}_output_data.csv"
 df = pd.read_csv(file_path)
 
 # --- Extract values ---
