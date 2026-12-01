@@ -76,6 +76,10 @@ macro(add_data_collection_executable_file target)
   add_chrono_sim_executable(${target} data_collection)
 endmacro()
 
+macro(add_baseline_executable_file target)
+  add_chrono_sim_executable(${target} baselines)
+endmacro()
+
 
 # --- examples ---
 add_example_executable_file(rover_example)
@@ -92,6 +96,9 @@ add_data_collection_executable_file(exp3_alternating_stiffness_curve)
 add_data_collection_executable_file(exp4_concentric_stiffness)
 add_data_collection_executable_file(straight_line_experiment)
 add_data_collection_executable_file(circle_experiment)
+
+# --- baselines (headless lockstep sim driven by the Python baselines/ package) ---
+add_baseline_executable_file(baseline_sim)
 
 # This is a ROS2 CMakeLists.txt required line
 ament_package()
