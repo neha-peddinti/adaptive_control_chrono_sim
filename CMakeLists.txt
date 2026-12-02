@@ -117,6 +117,11 @@ add_data_collection_executable_file(exp3_alternating_stiffness_curve)
 add_data_collection_executable_file(exp4_concentric_stiffness)
 add_data_collection_executable_file(exp5_random_excitation)
 add_data_collection_executable_file(exp6_map_trajectories)
+add_data_collection_executable_file(exp7_shape_paths)
+add_experiment_executable_file(exp8_mpc_shapes)
+target_compile_options(exp8_mpc_shapes PRIVATE -O3)   # MPC rollouts are the bottleneck
+add_experiment_executable_file(exp9_mpc_corrector)
+target_compile_options(exp9_mpc_corrector PRIVATE -O3)
 
 add_example_executable_file(reactive_planner_example)
 
