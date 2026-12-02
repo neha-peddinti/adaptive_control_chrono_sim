@@ -1,0 +1,75 @@
+experiment:
+  name: E2_circle_offcenter
+  map: scripts/maps/band_map_seed_42.csv
+  path:
+    type: circle
+    center:
+      band_center_offset:
+      - 1.5
+      - 0.0
+    radius: 2.24
+    laps: 2
+  baselines:
+  - B0
+  - B1
+  - B2a
+  - B2b
+  seeds:
+  - 42
+  noise_scale: 1.0
+baseline: B1
+seed: 42
+noise_scale: 1.0
+path_length: 28.148664328826754
+lap_length: 14.074335088082275
+start_pose:
+- 1.6640000000000001
+- -2.277
+- 0.0011164152997886394
+sensors:
+  encoder:
+    counts_per_rev: 2048
+  gyro:
+    noise_std: 0.002
+    initial_bias_std: 0.005
+    bias_walk_std: 0.0001
+  visual_odometry:
+    speed_noise_std: 0.01
+    scale_error_std: 0.02
+    latency_steps: 1
+  torque:
+    noise_std: 0.5
+    resolution: 0.01
+  estimator:
+    calibration_time: 1.0
+mpc:
+  dt: 0.1
+  horizon: 15
+  v_ref: 0.2
+  weights:
+    position: 10.0
+    heading: 1.0
+    wheel_speed: 0.01
+    wheel_speed_change: 1.0
+  wheel_speed_max: 3.0
+  ipopt_max_iter: 100
+models:
+  B1:
+    alpha: 2.0
+  B2a:
+    theta_file: results/baselines/fits/slip_ls_uniform/theta.json
+  B2b:
+    theta_file: results/baselines/fits/slip_ls_uniform/theta.json
+    forgetting: 0.99
+    p0: 0.05
+    p_trace_max: 1.0
+    min_wheel_speed: 0.1
+sim:
+  executable: ~/ros2_ws/install/adaptive_control_chrono_sim/lib/adaptive_control_chrono_sim/baseline_sim
+  library_dir: ~/ros2_ws/install/adaptive_control_chrono_sim/lib
+  settle: 3.0
+  step: 0.001
+  mesh: 0.02
+  psor: true
+  body_domain: true
+  terrain_size: 14.0

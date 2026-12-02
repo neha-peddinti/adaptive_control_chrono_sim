@@ -1,0 +1,15 @@
+name: E1_circle_center
+map: scripts/maps/band_map_seed_42.csv
+path:
+  type: circle
+  center: band_center
+  radius: 2.24
+  laps: 2
+baselines:
+- B0
+- B1
+- B2a
+- B2b
+seeds:
+- 42
+noise_scale: 1.0

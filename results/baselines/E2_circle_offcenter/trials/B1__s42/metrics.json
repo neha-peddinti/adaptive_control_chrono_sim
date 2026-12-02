@@ -1,0 +1,19 @@
+{
+  "rms_cte": 0.07554909561856447,
+  "max_cte": 0.200004,
+  "mean_abs_cte": 0.06477379538121171,
+  "final_pos_err": 0.6911304517238416,
+  "final_est_err": 0.731125,
+  "max_est_err": 0.731417,
+  "mean_wheel_speed_change": 0.00927721042218203,
+  "mean_solve_ms": 8.323067263444521,
+  "max_solve_ms": 48.297,
+  "solve_failures": 0,
+  "sim_time_s": 147.8,
+  "progress_m": 28.1487,
+  "path_length_m": 28.148664328826754,
+  "rms_cte_lap1": 0.08356806548137015,
+  "rms_cte_lap2": 0.06701564269790276,
+  "wall_time_s": 979.9346513748169,
+  "completed": true
+}
