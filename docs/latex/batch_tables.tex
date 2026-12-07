@@ -1,0 +1,61 @@
+\documentclass{article}
+\usepackage[margin=2cm]{geometry}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{amsmath}
+
+\begin{document}
+
+\begin{table}[ht]
+  \centering
+  \caption{Closed-loop tracking on the validation map: original controller (pure pursuit with
+  differential-drive kinematics) and the same controller with a corrective twist from an MPC
+  (2\,s horizon) using either $f_{\text{known}}$ or KNODE. Values are mean $\pm$ standard deviation
+  over placements, in cm, scored after a 3\,s settling period. Best value per shape in bold.}
+  \label{tab:batch_summary}
+  \setlength{\tabcolsep}{5pt}
+  \begin{tabular}{llccccc}
+    \toprule
+    Shape & Controller & RMS tracking & Mean cross-track & Max error & Final position & Mean $|\Delta\omega|$ \\
+          &            & error (cm)   & error (cm)       & (cm)      & error (cm)     & (rad/s) \\
+    \midrule
+    \multirow{3}{*}{\shortstack[l]{Straight line\\ $8 \times 10$\,s}}
+      & Original controller      & $15.0 \pm 6.6$ & $2.6 \pm 0.9$ & $22.6 \pm 10.4$ & $21.3 \pm 10.4$ & -- \\
+      & + $f_{\text{known}}$ corrector & $3.4 \pm 0.6$ & $\mathbf{1.0 \pm 0.2}$ & $6.5 \pm 1.5$ & $2.5 \pm 0.8$ & 0.04 \\
+      & + KNODE corrector        & $\mathbf{2.0 \pm 0.5}$ & $\mathbf{1.0 \pm 0.3}$ & $\mathbf{5.2 \pm 2.0}$ & $\mathbf{1.1 \pm 0.4}$ & 0.06 \\
+    \midrule
+    \multirow{3}{*}{\shortstack[l]{Circle, 2 laps\\ $4 \times 40$\,s}}
+      & Original controller      & $80.3 \pm 31.3$ & $10.2 \pm 1.9$ & $121.7 \pm 31.9$ & $118.5 \pm 31.8$ & -- \\
+      & + $f_{\text{known}}$ corrector & $13.0 \pm 2.8$ & $7.4 \pm 0.6$ & $35.7 \pm 12.8$ & $16.4 \pm 8.5$ & 0.25 \\
+      & + KNODE corrector        & $\mathbf{6.9 \pm 2.0}$ & $\mathbf{4.0 \pm 0.7}$ & $\mathbf{24.8 \pm 11.3}$ & $\mathbf{8.0 \pm 4.4}$ & 0.28 \\
+    \midrule
+    \multirow{3}{*}{\shortstack[l]{Figure-eight\\ $3 \times 45$\,s}}
+      & Original controller      & $54.4 \pm 14.9$ & $7.3 \pm 0.6$ & $111.8 \pm 4.1$ & $107.0 \pm 1.8$ & -- \\
+      & + $f_{\text{known}}$ corrector & $9.4 \pm 1.4$ & $5.4 \pm 0.5$ & $28.4 \pm 5.8$ & $6.4 \pm 1.1$ & 0.23 \\
+      & + KNODE corrector        & $\mathbf{7.8 \pm 1.0}$ & $\mathbf{4.1 \pm 0.6}$ & $\mathbf{27.8 \pm 3.5}$ & $\mathbf{4.1 \pm 2.2}$ & 0.33 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{table}[ht]
+  \centering
+  \caption{KNODE corrector vs.\ $f_{\text{known}}$ corrector, paired by placement. ``Wins'' counts
+  placements where KNODE has the lower error; reductions are mean paired differences
+  ($f_{\text{known}} - \text{KNODE}$) and their percentage of the $f_{\text{known}}$ mean.}
+  \label{tab:batch_paired}
+  \begin{tabular}{lcccc}
+    \toprule
+    & \multicolumn{2}{c}{RMS tracking error} & \multicolumn{2}{c}{Final position error} \\
+    \cmidrule(lr){2-3} \cmidrule(lr){4-5}
+    Shape & Wins & Reduction & Wins & Reduction \\
+    \midrule
+    Straight line & 8/8   & 1.4\,cm (41\%) & 8/8   & 1.4\,cm (55\%) \\
+    Circle        & 4/4   & 6.1\,cm (47\%) & 4/4   & 8.4\,cm (51\%) \\
+    Figure-eight  & 2/3   & 1.5\,cm (16\%) & 2/3   & 2.4\,cm (37\%) \\
+    \midrule
+    All           & 14/15 &                & 14/15 &                \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\end{document}

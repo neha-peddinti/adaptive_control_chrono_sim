@@ -1,0 +1,33 @@
+\documentclass{article}
+\usepackage[margin=2cm]{geometry}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{amsmath}
+
+\begin{document}
+
+\begin{table}[ht]
+  \centering
+  \caption{Circles on the band map (radius 2.24\,m, 2 laps, $v_{\text{ref}} = 0.2$\,m/s, 141\,s).
+  E1 is concentric with the stiffness bands; E2 is shifted 1.5\,m off the band centre so it
+  crosses several bands. One run per cell, errors in cm, scored after a 3\,s settling period.
+  Best value per experiment in bold.}
+  \label{tab:band_circles}
+  \begin{tabular}{llcc}
+    \toprule
+    Experiment & Controller & RMS tracking error (cm) & Final position error (cm) \\
+    \midrule
+    \multirow{3}{*}{\shortstack[l]{E1: concentric\\ circle}}
+      & Original controller            & 41.9          & 65.3          \\
+      & + $f_{\text{known}}$ corrector & \textbf{1.2}  & \textbf{0.7}  \\
+      & + KNODE corrector              & 1.4           & 0.8           \\
+    \midrule
+    \multirow{3}{*}{\shortstack[l]{E2: off-centre\\ circle}}
+      & Original controller            & 65.1          & 116.9         \\
+      & + $f_{\text{known}}$ corrector & \textbf{1.1}  & 0.8           \\
+      & + KNODE corrector              & 1.3           & \textbf{0.6}  \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\end{document}

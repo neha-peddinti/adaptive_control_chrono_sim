@@ -1,0 +1,92 @@
+% Requires: \usepackage{amsmath,amssymb}
+
+\subsection{Knowledge-based neural ODE (KNODE)}
+The body twist $\mathbf{s} = [v,\ v_y,\ \omega]^\top$ evolves under the commanded twist
+$\mathbf{u} = [v_{\text{cmd}},\ \omega_{\text{cmd}}]^\top$ as the known model plus a learned residual,
+\begin{equation}
+  \dot{\mathbf{s}} = f_{\text{known}}(\mathbf{s},\mathbf{u}) + f_{\theta}(\mathbf{s},\mathbf{u},\mathbf{c}),
+  \label{eq:knode}
+\end{equation}
+where $\mathbf{c}$ is a proprioceptive context vector. The residual is a two-layer MLP on normalised inputs,
+\begin{align}
+  \tilde{\mathbf{x}} &= (\mathbf{x} - \boldsymbol{\mu}_x) \oslash \boldsymbol{\sigma}_x,
+  \qquad \mathbf{x} = [\mathbf{s}^\top\ \mathbf{u}^\top\ \mathbf{c}^\top]^\top, \\
+  \mathbf{h}_1 &= \tanh(\mathbf{W}_1 \tilde{\mathbf{x}} + \mathbf{b}_1), \qquad
+  \mathbf{h}_2 = \tanh(\mathbf{W}_2 \mathbf{h}_1 + \mathbf{b}_2), \\
+  f_{\theta}(\mathbf{s},\mathbf{u},\mathbf{c}) &= \boldsymbol{\sigma}_{\text{out}} \odot (\mathbf{W}_3 \mathbf{h}_2 + \mathbf{b}_3),
+\end{align}
+with $\mathbf{W}_3 = \mathbf{0}$, $\mathbf{b}_3 = \mathbf{0}$ at initialisation, so training starts from $f_{\text{known}}$.
+
+\paragraph{Context.}
+The context is the mean of the proprioceptive signals over the last $N$ samples (0.5\,s), held constant over each prediction:
+\begin{equation}
+  \mathbf{c}_k = \frac{1}{N} \sum_{j=0}^{N-1} \mathbf{z}_{k-j}, \qquad
+  \mathbf{z} = [\tau_1,\dots,\tau_4,\ \omega_{w,1},\dots,\omega_{w,4},\ \xi_L,\ \xi_R]^\top,
+\end{equation}
+where $\tau_i$ and $\omega_{w,i}$ are the wheel torques and speeds, and $\xi_L$, $\xi_R$ the longitudinal slip of each side,
+\begin{equation}
+  \xi_L = \frac{r}{2}(\omega_{w,1} + \omega_{w,3}) - \Big(v - \frac{W}{2}\omega\Big), \qquad
+  \xi_R = \frac{r}{2}(\omega_{w,2} + \omega_{w,4}) - \Big(v + \frac{W}{2}\omega\Big),
+\end{equation}
+with wheel radius $r$ and track width $W$.
+
+\paragraph{Discretisation.}
+With $F(\mathbf{s}) = f_{\text{known}}(\mathbf{s},\mathbf{u}_k) + f_{\theta}(\mathbf{s},\mathbf{u}_k,\mathbf{c})$, and $\mathbf{u}_k$ and $\mathbf{c}$ held over the step,
+\begin{align}
+  \mathbf{k}_1 &= F(\mathbf{s}_k), &
+  \mathbf{k}_2 &= F\big(\mathbf{s}_k + \tfrac{\Delta t}{2}\mathbf{k}_1\big), &
+  \mathbf{k}_3 &= F\big(\mathbf{s}_k + \tfrac{\Delta t}{2}\mathbf{k}_2\big), &
+  \mathbf{k}_4 &= F\big(\mathbf{s}_k + \Delta t\,\mathbf{k}_3\big),
+\end{align}
+\begin{equation}
+  \mathbf{s}_{k+1} = \mathbf{s}_k + \frac{\Delta t}{6}\left(\mathbf{k}_1 + 2\mathbf{k}_2 + 2\mathbf{k}_3 + \mathbf{k}_4\right).
+\end{equation}
+
+\paragraph{Training.}
+The parameters $\theta$ are fitted by multiple shooting: each window $w \in \mathcal{W}$ of $L$ steps is rolled out
+open loop from the measured $\mathbf{s}_0^{(w)}$, and
+\begin{equation}
+  \mathcal{L}(\theta) = \frac{1}{|\mathcal{W}|\,L} \sum_{w \in \mathcal{W}} \sum_{k=1}^{L}
+  \left\| \big(\hat{\mathbf{s}}_k^{(w)} - \mathbf{s}_k^{(w)}\big) \oslash \boldsymbol{\sigma}_s \right\|_2^2 .
+\end{equation}
+
+\paragraph{Corrective twist.}
+The model is used in an MPC that adds a correction $\Delta\mathbf{u}$ to the nominal controller's command
+$\mathbf{u}_{\text{nom}}(\mathbf{p})$ (pure pursuit on the pose $\mathbf{p} = [X,\ Y,\ \psi]^\top$):
+\begin{align}
+  \mathbf{u}_k &= \mathbf{u}_{\text{nom}}(\mathbf{p}_k) + \Delta\mathbf{u}_k, \\
+  \min_{\Delta\mathbf{u}}\ J &= \sum_{k=1}^{H} \Big[ w_p \big\|\mathbf{p}^{xy}_k - \mathbf{p}^{xy,\text{ref}}_k\big\|^2
+    + w_\psi \big(\psi_k - \psi^{\text{ref}}_k\big)^2 \Big]
+    + \sum_{b} \Big[ \Delta\mathbf{u}_b^\top \mathbf{W}_c\, \Delta\mathbf{u}_b
+    + \delta\mathbf{u}_b^\top \mathbf{W}_d\, \delta\mathbf{u}_b \Big],
+\end{align}
+where $\delta\mathbf{u}_b = \Delta\mathbf{u}_b - \Delta\mathbf{u}_{b-1}$, $b$ indexes the piecewise-constant command blocks,
+and the predicted poses follow \eqref{eq:knode}. The problem is solved by MPPI: with sampled corrections
+$\Delta\mathbf{u}^{(i)}$ and costs $J_i$,
+\begin{equation}
+  \Delta\mathbf{u} \leftarrow \sum_i \eta_i\, \Delta\mathbf{u}^{(i)}, \qquad
+  \eta_i = \frac{\exp\!\big(-(J_i - J_{\min})/\lambda\big)}{\sum_j \exp\!\big(-(J_j - J_{\min})/\lambda\big)} .
+\end{equation}
+
+\subsection{Disturbance observer (DOB)}
+With wheel speeds $\mathbf{u} = [\omega_L,\ \omega_R]^\top$ and the measured twist $\mathbf{y} = [v,\ \omega]^\top$,
+the model mismatch is lumped into an additive disturbance on the no-slip differential-drive kinematics,
+\begin{equation}
+  \mathbf{y} = \mathbf{A}_{\text{nom}} \mathbf{u} + \mathbf{d}, \qquad
+  \mathbf{A}_{\text{nom}} = r \begin{bmatrix} \tfrac{1}{2} & \tfrac{1}{2} \\[2pt] -\tfrac{1}{W} & \tfrac{1}{W} \end{bmatrix}.
+\end{equation}
+Since $\mathbf{y}$ is measured directly, the observer reduces to a first-order low-pass filter of the residual,
+\begin{equation}
+  \dot{\hat{\mathbf{d}}} = \alpha \big(\mathbf{y} - \mathbf{A}_{\text{nom}}\mathbf{u} - \hat{\mathbf{d}}\big)
+  \quad\Longleftrightarrow\quad
+  \hat{\mathbf{d}}(s) = \frac{\alpha}{s + \alpha}\, \mathbf{d}(s),
+\end{equation}
+implemented at the control period $\Delta t$ as
+\begin{equation}
+  \hat{\mathbf{d}}_{k+1} = \hat{\mathbf{d}}_k + \min(1,\ \alpha\Delta t)\,
+  \big(\mathbf{y}_k - \mathbf{A}_{\text{nom}}\mathbf{u}_k - \hat{\mathbf{d}}_k\big).
+\end{equation}
+The MPC holds the estimate constant over its horizon:
+\begin{equation}
+  \hat{\mathbf{y}}_{k+j} = \mathbf{A}_{\text{nom}} \mathbf{u}_{k+j} + \hat{\mathbf{d}}_k, \qquad j = 0,\dots,H-1 .
+\end{equation}
