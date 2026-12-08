@@ -1,0 +1,12 @@
+# E1: circle concentric with the bands, centered on a band boundary.
+# Inner wheels stay in band 1 (1.88e6), outer wheels in band 2 (2.75e6): constant asymmetry.
+name: E1_circle_center
+map: scripts/maps/band_map_seed_42.csv
+path:
+  type: circle
+  center: band_center
+  radius: 2.24            # = band boundary radius (see band_map_seed_42.json)
+  laps: 2
+baselines: [B0, B1, B2a, B2b]
+seeds: [42]
+noise_scale: 1.0

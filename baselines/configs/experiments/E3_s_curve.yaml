@@ -1,0 +1,14 @@
+# E3: closed S-curve loop across the bands. The loop is an S out and a mirrored
+# S back joined by two turns; one full loop counts as 2 laps (out = lap 1, back = lap 2).
+name: E3_s_curve
+map: scripts/maps/band_map_seed_42.csv
+path:
+  type: s_curve
+  center: band_center
+  length: 6.0             # m, length of each S leg along x
+  amplitude: 0.75         # m, sideways swing of each S
+  separation: 2.5         # m, distance between the out and back legs (= turn diameter)
+  laps: 2
+baselines: [B0, B1, B2a, B2b]
+seeds: [42]
+noise_scale: 1.0

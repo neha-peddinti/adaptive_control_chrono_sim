@@ -83,3 +83,8 @@ build/
 
 # Personal scratch
 commands.txt
+
+# Baseline experiment raw logs (keep configs, summaries, figures, fits)
+results/baselines/**/trials/*/*.csv
+results/baselines/excitation/
+.pytest_cache/

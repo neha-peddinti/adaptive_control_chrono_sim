@@ -1,5 +1,7 @@
 #include "sim_tools/KDTree.h"
 #include "sim_tools/GroundStiffness.h"
+#include <algorithm>
+#include <stdexcept>
 
 // Constructor
 KDTree::KDTree() : root(nullptr) {}
@@ -7,6 +9,27 @@ KDTree::KDTree() : root(nullptr) {}
 // Insert a GroundStiffness point into the KDTree
 void KDTree::insert(const GroundStiffness& gs) {
     root = insertRec(root, gs, 0);
+}
+
+// Build a balanced tree: split on the median along alternating axes.
+void KDTree::build(std::vector<GroundStiffness> points) {
+    root = buildRec(points, 0, points.size(), 0);
+}
+
+Node* KDTree::buildRec(std::vector<GroundStiffness>& pts, size_t begin, size_t end, int depth) {
+    if (begin >= end) {
+        return nullptr;
+    }
+    int axis = depth % 2;
+    size_t mid = begin + (end - begin) / 2;
+    std::nth_element(pts.begin() + begin, pts.begin() + mid, pts.begin() + end,
+        [axis](const GroundStiffness& a, const GroundStiffness& b) {
+            return axis == 0 ? a.x < b.x : a.y < b.y;
+        });
+    Node* node = new Node(pts[mid], axis);
+    node->left = buildRec(pts, begin, mid, depth + 1);
+    node->right = buildRec(pts, mid + 1, end, depth + 1);
+    return node;
 }
 
 // Find the nearest neighbor to the given GroundStiffness point

@@ -1,0 +1,25 @@
+# Simulated sensor models. All sensors are sampled once per control step (0.1 s).
+# noise_scale (set per experiment / CLI) multiplies every *_std value; 0 = perfect sensing.
+#
+# PLACEHOLDER VALUES: order-of-magnitude numbers for a consumer MEMS IMU and a stereo
+# visual-odometry system. Replace with values from the datasheets you cite.
+
+encoder:
+  counts_per_rev: 2048        # wheel angle quantization; encoders cannot see slip
+
+gyro:                         # yaw rate, body z axis
+  noise_std: 0.002            # rad/s, white noise per sample
+  initial_bias_std: 0.005     # rad/s, constant offset drawn once per run
+  bias_walk_std: 0.0001       # rad/s/sqrt(s), slow bias drift
+
+visual_odometry:              # body-frame velocity
+  speed_noise_std: 0.01       # m/s, white noise per sample (forward and lateral)
+  scale_error_std: 0.02       # fractional scale error drawn once per run (~2% of distance)
+  latency_steps: 1            # measurements arrive this many control steps late
+
+torque:                       # from motor current; logged only, not used by B0-B2b
+  noise_std: 0.5              # N*m
+  resolution: 0.01            # N*m
+
+estimator:
+  calibration_time: 1.0       # s at standstill to estimate the gyro bias

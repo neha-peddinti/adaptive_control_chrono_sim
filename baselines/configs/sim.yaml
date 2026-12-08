@@ -1,0 +1,13 @@
+# How the Python side launches the C++ sim (src/baselines/baseline_sim.cpp).
+executable: ~/ros2_ws/install/adaptive_control_chrono_sim/lib/adaptive_control_chrono_sim/baseline_sim
+# Prepended to LD_LIBRARY_PATH when launching. Needed because a stale
+# ~/ros2_ws/install/chrono_sim/lib/libsim_tools.so (old package name) is earlier
+# on the sourced library path and would otherwise be loaded instead.
+library_dir: ~/ros2_ws/install/adaptive_control_chrono_sim/lib
+settle: 3.0          # s, rover drops onto the soil with wheels held before control starts
+                     # (with n = 4 soil it keeps sinking for ~2 s; ~18 cm at Kphi ~2e6)
+step: 0.001          # s, physics step. 0.002 is ~2x faster but the wheels go unstable at standstill
+mesh: 0.02           # m, SCM grid resolution
+psor: true           # PSOR solver (faster than Barzilai-Borwein)
+body_domain: true    # SCM contact for the chassis (off is ~35% faster but lets the chassis pass through soil)
+terrain_size: 14.0   # m, matches the band map

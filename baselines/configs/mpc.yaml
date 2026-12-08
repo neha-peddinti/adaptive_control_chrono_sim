@@ -1,0 +1,11 @@
+# Shared MPC (identical for every baseline; only the twist model changes).
+dt: 0.1                 # s, control period (also the sim lockstep period)
+horizon: 15             # steps (1.5 s)
+v_ref: 0.2              # m/s, reference speed along the path
+weights:
+  position: 10.0        # per m^2 of position error
+  heading: 1.0          # on (1 - cos(heading error))
+  wheel_speed: 0.01     # on (u - u_ref)^2, u_ref = nominal wheel speeds of the reference twist
+  wheel_speed_change: 1.0   # on (u_k - u_{k-1})^2
+wheel_speed_max: 3.0    # rad/s (|v| up to ~0.9 m/s)
+ipopt_max_iter: 100

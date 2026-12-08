@@ -1,0 +1,12 @@
+# E4: figure-8 whose crossing point is the band center; the lobes cross the
+# bands turning in both directions. One full figure-8 counts as 2 laps (one per lobe).
+name: E4_figure8
+map: scripts/maps/band_map_seed_42.csv
+path:
+  type: figure8
+  center: band_center
+  lobe_radius: 2.0
+  laps: 2
+baselines: [B0, B1, B2a, B2b]
+seeds: [42]
+noise_scale: 1.0

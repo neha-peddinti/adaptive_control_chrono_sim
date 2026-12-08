@@ -5,6 +5,8 @@
 #include <iostream>
 #include <sstream>
 #include <vector>
+#include <algorithm>
+#include <cmath>
 VariableSoilParams::VariableSoilParams(std::string filename, double scalefactor){
     //add tree
     //KDTree tree;
@@ -98,7 +100,6 @@ std::vector<GroundStiffness> VariableSoilParams::readCSV(const std::string& file
             temp.stiffness = std::stod(temp_stiffness)*scalefactor;
 
             stiffness_map.emplace_back(temp);
-            tree.insert(temp);
             index++;
         } catch (const std::invalid_argument& e) {
             std::cerr << "Invalid data at line " << index + 1 << ": " << e.what() << std::endl;
@@ -106,15 +107,59 @@ std::vector<GroundStiffness> VariableSoilParams::readCSV(const std::string& file
         }
     }
 
+    tree.build(stiffness_map);  // balanced build; grid CSVs are sorted
+    buildGrid();
     return stiffness_map;
 }
 
-float VariableSoilParams::findClosest(std::vector<GroundStiffness> P, float x, float y) { 
+// If the points form a complete regular grid, store them as an array so
+// findClosest can index directly. Otherwise keep using the KDTree.
+void VariableSoilParams::buildGrid() {
+    is_grid = false;
+    if (stiffness_map.size() < 4) return;
+    std::vector<double> xs, ys;
+    for (const auto& p : stiffness_map) { xs.push_back(p.x); ys.push_back(p.y); }
+    auto unique_sorted = [](std::vector<double>& v) {
+        std::sort(v.begin(), v.end());
+        v.erase(std::unique(v.begin(), v.end(), [](double a, double b) { return std::abs(a - b) < 1e-6; }), v.end());
+    };
+    unique_sorted(xs);
+    unique_sorted(ys);
+    if (xs.size() < 2 || ys.size() < 2 || xs.size() * ys.size() != stiffness_map.size()) return;
+    grid_nx = (int)xs.size();
+    grid_ny = (int)ys.size();
+    grid_x0 = xs.front();
+    grid_y0 = ys.front();
+    grid_dx = (xs.back() - xs.front()) / (grid_nx - 1);
+    grid_dy = (ys.back() - ys.front()) / (grid_ny - 1);
+    grid_values.assign((size_t)grid_nx * grid_ny, 0.0);
+    std::vector<bool> filled(grid_values.size(), false);
+    for (const auto& p : stiffness_map) {
+        int ix = (int)std::lround((p.x - grid_x0) / grid_dx);
+        int iy = (int)std::lround((p.y - grid_y0) / grid_dy);
+        if (ix < 0 || iy < 0 || ix >= grid_nx || iy >= grid_ny ||
+            std::abs(grid_x0 + ix * grid_dx - p.x) > 1e-4 || std::abs(grid_y0 + iy * grid_dy - p.y) > 1e-4)
+            return;  // not evenly spaced
+        grid_values[(size_t)iy * grid_nx + ix] = p.stiffness;
+        filled[(size_t)iy * grid_nx + ix] = true;
+    }
+    if (std::find(filled.begin(), filled.end(), false) != filled.end()) return;
+    is_grid = true;
+    std::cout << "VariableSoilParams: regular grid " << grid_nx << " x " << grid_ny
+              << ", spacing " << grid_dx << " m (direct lookup)" << std::endl;
+}
+
+// Nearest-neighbor stiffness lookup via the KDTree. (Previously took the whole
+// map vector by value, copying every grid point on each call.)
+float VariableSoilParams::findClosest(float x, float y) { 
+    if (is_grid) {
+        int ix = std::clamp((int)std::lround((x - grid_x0) / grid_dx), 0, grid_nx - 1);
+        int iy = std::clamp((int)std::lround((y - grid_y0) / grid_dy), 0, grid_ny - 1);
+        return (float)grid_values[(size_t)iy * grid_nx + ix];
+    }
     GroundStiffness query_point;
     query_point.x = x;
     query_point.y = y;
-    float min = std::numeric_limits<float>::max();
-    float index = -1;
 
     GroundStiffness nearest = tree.nearestNeighbor(query_point);
     /*
@@ -132,7 +177,7 @@ float VariableSoilParams::findClosest(std::vector<GroundStiffness> P, float x, f
     return nearest.stiffness;
 } 
 float VariableSoilParams::GetStiffnessAt(double x, double y) {
-    return findClosest(stiffness_map, x, y);
+    return findClosest(x, y);
 }
 
 float VariableSoilParams::dist(GroundStiffness p1, float x, float y) { 
@@ -149,7 +194,7 @@ float VariableSoilParams::dist(GroundStiffness p1, float x, float y) {
 //                     double& elastic_K,
 //                     double& damping_R) {
 
-//     float stiffness = findClosest(stiffness_map, loc.x(), loc.y());
+//     float stiffness = findClosest(loc.x(), loc.y());
 //     Bekker_Kphi = stiffness;
 //     bool default_params= false;
 //     if (default_params==true){
@@ -190,7 +235,7 @@ void VariableSoilParams::Set(const ChVector3d& loc,
                     double& elastic_K,
                     double& damping_R) {
 
-    float stiffness = findClosest(stiffness_map, loc.x(), loc.y());
+    float stiffness = findClosest(loc.x(), loc.y());
     Bekker_Kphi = stiffness;
     bool default_params= true;
     if (default_params==true){

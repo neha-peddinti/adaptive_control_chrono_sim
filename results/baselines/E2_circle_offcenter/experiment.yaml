@@ -1,0 +1,18 @@
+name: E2_circle_offcenter
+map: scripts/maps/band_map_seed_42.csv
+path:
+  type: circle
+  center:
+    band_center_offset:
+    - 1.5
+    - 0.0
+  radius: 2.24
+  laps: 2
+baselines:
+- B0
+- B1
+- B2a
+- B2b
+seeds:
+- 42
+noise_scale: 1.0

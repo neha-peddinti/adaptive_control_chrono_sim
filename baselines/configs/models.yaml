@@ -1,0 +1,15 @@
+# Twist-model settings for each baseline.
+# Every model predicts the achieved body twist as  [v, omega] = A @ [wheel_L, wheel_R] + b.
+
+B1:                      # disturbance observer: b is a low-pass-filtered residual
+  alpha: 2.0             # 1/s; larger = reacts faster, passes more noise
+
+B2a:                     # fixed slip model, A fit offline by least squares
+  theta_file: results/baselines/fits/slip_ls_uniform/theta.json
+
+B2b:                     # online slip model, A updated by recursive least squares
+  theta_file: results/baselines/fits/slip_ls_uniform/theta.json   # initial A
+  forgetting: 0.99       # per step; memory ~ dt / (1 - forgetting) = 10 s
+  p0: 0.05               # initial covariance (times identity)
+  p_trace_max: 1.0       # stop forgetting when trace(P) exceeds this (weak excitation guard)
+  min_wheel_speed: 0.1   # rad/s; skip updates when the wheels are nearly stopped

@@ -20,10 +20,18 @@ struct GroundStiffness {
 std::vector<GroundStiffness> stiffness_map;
 KDTree tree;
 
+// Fast path for regular-grid CSVs (all maps from scripts/generate_gaussian_map.py):
+// nearest-point lookup by direct indexing instead of a KDTree search.
+bool is_grid = false;
+double grid_x0 = 0, grid_y0 = 0, grid_dx = 1, grid_dy = 1;
+int grid_nx = 0, grid_ny = 0;
+std::vector<double> grid_values;   // row-major, index = iy * grid_nx + ix
+void buildGrid();
+
 VariableSoilParams(std::string filename, double scalefactor);
 std::vector<GroundStiffness> readCSV(const std::string& filename, double scalefactor);
 //KDTree& tree);
-float findClosest(std::vector<GroundStiffness> P, float x, float y);
+float findClosest(float x, float y);
 float GetStiffnessAt(double x, double y);
 float dist(GroundStiffness p1, float x, float y);
 
