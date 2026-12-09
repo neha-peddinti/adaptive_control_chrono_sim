@@ -20,13 +20,14 @@ import os
 import argparse
 from datetime import datetime
 
-HOME = os.path.expanduser("~")
-DEFAULT_LOG_PATH = os.path.join(HOME,
-    "ros2_ws/src/chrono_sim/data_collection/logs/circle_experiment.csv")
-DEFAULT_STIFFNESS_PATH = os.path.join(HOME,
-    "ros2_ws/src/chrono_sim/scripts/maps/stiffness_straight_line.csv")
-PLOTS_DIR = os.path.join(HOME,
-    "ros2_ws/src/chrono_sim/data_collection/plots")
+PKG_DIR   = os.environ.get("CHRONO_SIM_PKG_DIR",
+                           os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+DEFAULT_LOG_PATH = os.path.join(PKG_DIR,
+    "data_collection/logs/circle_experiment.csv")
+DEFAULT_STIFFNESS_PATH = os.path.join(PKG_DIR,
+    "scripts/maps/stiffness_straight_line.csv")
+PLOTS_DIR = os.path.join(PKG_DIR,
+    "data_collection/plots")
 
 REFRESH_INTERVAL = 0.5
 # Corrected: 0,2 are left wheels (positive y), 1,3 are right wheels (negative y)
@@ -132,8 +133,8 @@ def main():
             ideal_x  = df['ideal_x']
             ideal_y  = df['ideal_y']
             traj_err = df['trajectory_error']
-            vel_lin  = df['actual_linear_vel']
-            cmd_vel  = df['cmd_linear_vel'].iloc[0]
+            vel_lin  = df['speed']
+            cmd_vel  = df['cmd_v'].iloc[0]
             head     = df['heading_rad']
             arc      = df['arc_length']
 
@@ -204,7 +205,7 @@ def main():
             ax_angvel.set_xlabel("time (s)")
             ax_angvel.set_ylabel("rad/s")
             for i, (lbl, col) in enumerate(zip(WHEEL_LABELS, WHEEL_COLORS)):
-                ax_angvel.plot(t, df[f'wheel{i}_ang_vel'],
+                ax_angvel.plot(t, df[f'w{i}_ang_vel'],
                                color=col, linewidth=1, label=lbl)
             ax_angvel.legend(fontsize=6)
 
@@ -214,7 +215,7 @@ def main():
             ax_torque.set_xlabel("time (s)")
             ax_torque.set_ylabel("Nm")
             for i, (lbl, col) in enumerate(zip(WHEEL_LABELS, WHEEL_COLORS)):
-                ax_torque.plot(t, df[f'wheel{i}_torque'],
+                ax_torque.plot(t, df[f'w{i}_torque'],
                                color=col, linewidth=1, label=lbl)
             ax_torque.legend(fontsize=6)
 
@@ -224,7 +225,7 @@ def main():
             ax_sink.set_xlabel("time (s)")
             ax_sink.set_ylabel("m")
             for i, (lbl, col) in enumerate(zip(WHEEL_LABELS, WHEEL_COLORS)):
-                ax_sink.plot(t, df[f'wheel{i}_sinkage'],
+                ax_sink.plot(t, df[f'w{i}_sinkage'],
                              color=col, linewidth=1, label=lbl)
             ax_sink.legend(fontsize=7)
 

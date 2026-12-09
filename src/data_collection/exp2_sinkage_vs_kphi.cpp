@@ -7,12 +7,12 @@
 // asymmetry (fixed) from terrain-softness-induced asymmetry (Kphi-dependent).
 //
 // Usage:
-//   ./exp2_sinkage_vs_kphi [kphi]
+//   ./exp2_sinkage_vs_kphi [kphi] [--run-id ID] [--estimator NAME] [--log-hz HZ]
 //
 //   kphi — Bekker Kphi (Pa/m^n).  Default: 8000
 //
-// Outputs:
-//   data_collection/logs/exp2_kphi<kphi>.csv
+// Outputs (base columns: see sim_tools/ExperimentLogger.h):
+//   data_collection/logs/exp2_kphi<kphi>[_<run_id>].csv
 //
 // Suggested runs (for varied terrain stiffness):
 //   ./exp2_sinkage_vs_kphi 2000
@@ -43,6 +43,7 @@
 // Sim Tools
 #include "sim_tools/RoverFactory.h"
 #include "sim_tools/Rover.h"
+#include "sim_tools/ExperimentLogger.h"
 
 using namespace chrono;
 
@@ -85,7 +86,6 @@ static const double TRACK_WIDTH     = 0.56;  // m
 
 // Simulation
 static const double STEP_SIZE    = 0.001; // s
-static const double LOG_INTERVAL = 0.1;   // s
 static const double SIM_DURATION = 120.0; // s safety cutoff
 
 // =============================================================================
@@ -133,7 +133,8 @@ double PurePursuitOmega(double px, double py, double heading,
 // =============================================================================
 
 int main(int argc, char* argv[]) {
-    if (argc > 1) BEKKER_KPHI = std::stod(argv[1]);
+    sim_tools::CommonArgs args = sim_tools::ParseCommonArgs(argc, argv);
+    if (args.positional.size() > 0) BEKKER_KPHI = std::stod(args.positional[0]);
 
     rclcpp::init(argc, argv);
     std::signal(SIGINT, signal_handler);
@@ -151,7 +152,7 @@ int main(int argc, char* argv[]) {
     ChSystemSMC sys;
     sys.SetGravitationalAcceleration(ChVector3d(0, 0, -9.81));
     auto collsys = chrono_types::make_shared<ChCollisionSystemBullet>();
-    sys.SetNumThreads(4, 8, 1);
+    sys.SetNumThreads(4, 1, 1);   // 4 Chrono threads (SCM ray casting); 1 collision thread: 2 parallel runs fit 8 cores
     collsys->SetNumThreads(4);
     sys.SetCollisionSystem(collsys);
     sys.SetSolverType(ChSolver::Type::BARZILAIBORWEIN);
@@ -180,60 +181,40 @@ int main(int argc, char* argv[]) {
     RoverFactory roverfactory(&sys);
     auto rover = roverfactory.BuildRover(
         rover_start, QuatFromAngleZ(START_HEADING), {});
-    rover->AddMovingPatchesAndCollisions(mterrain);
+    rover->AddActiveDomainesAndCollisions(mterrain);
+    sim_tools::CheckWheelOrder(*rover);
 
     // ------------------------------------------------------------------
     // Output CSV
     // ------------------------------------------------------------------
-    std::ostringstream fname;
-    fname << std::string(getenv("HOME"))
-          << "/ros2_ws/src/chrono_sim/data_collection/logs/exp2_kphi"
-          << std::fixed << std::setprecision(0) << BEKKER_KPHI
-          << ".csv";
-
-    std::ofstream log_file(fname.str());
-    if (!log_file.is_open()) {
-        std::cerr << "Failed to open log file: " << fname.str() << "\n";
-        return 1;
-    }
+    std::ostringstream stem;
+    stem << "exp2_kphi" << std::fixed << std::setprecision(0) << BEKKER_KPHI;
 
     // Wheel layout: 0=front-left, 1=front-right, 2=rear-left, 3=rear-right
     // For a left turn (toward -X from +Y heading):
     //   inner wheels = left (0, 2), outer wheels = right (1, 3)
-    log_file << "time_s,"
-             << "pos_x,pos_y,pos_z,"
-             << "heading_rad,"
-             << "vel_x,vel_y,"
-             << "actual_linear_vel,actual_angular_vel,"
-             << "cmd_linear_vel,cmd_angular_vel,"
-             << "dist_to_goal,"
-             << "local_target_x,local_target_y,"
-             << "w0_ang_vel,w1_ang_vel,w2_ang_vel,w3_ang_vel,"
-             << "w0_torque,w1_torque,w2_torque,w3_torque,"
-             << "w0_sinkage,w1_sinkage,w2_sinkage,w3_sinkage,"
-             << "left_avg_sinkage,right_avg_sinkage,sinkage_asymmetry,"
-             << "kphi\n";
+    sim_tools::ExperimentLogger logger(stem.str(), args,
+        {"dist_to_goal", "local_target_x", "local_target_y",
+         "left_avg_sinkage", "right_avg_sinkage", "sinkage_asymmetry", "kphi"});
+    if (!logger.IsOpen()) return 1;
 
     // ------------------------------------------------------------------
     // Simulation loop
     // ------------------------------------------------------------------
-    double last_log_t  = -1.0;
-    bool   goal_reached = false;
+    sim_tools::RoverSampler sampler(*rover, mterrain, WHEEL_RADIUS);
+    sim_tools::PrintTimer   print_timer(1.0);
+    bool goal_reached = false;
 
     while (!g_terminate_requested.load() && sys.GetChTime() < SIM_DURATION) {
         double time = sys.GetChTime();
 
         // ---- rover state ----
-        ChVector3d     pos = rover->m_body->GetPos();
-        ChQuaternion<> rot = rover->m_body->GetRot();
-        ChVector3d     vel = rover->m_body->GetPosDt();
-
-        double px      = pos.x();
-        double py      = pos.y();
-        double heading = rot.GetCardanAnglesXYZ().z();
-
-        double actual_lin_vel = std::sqrt(vel.x()*vel.x() + vel.y()*vel.y());
-        double actual_ang_vel = rover->m_body->GetAngVelParent().z();
+        // heading (wrapped) drives pure pursuit; heading_unwrapped is logged,
+        // since this run crosses heading = pi on its way to -X.
+        sim_tools::RoverSample s = sampler.Sample();
+        double px      = s.pos.x();
+        double py      = s.pos.y();
+        double heading = s.heading;
 
         // ---- distance to goal ----
         double dist_to_goal = std::hypot(px - GOAL_X, py - GOAL_Y);
@@ -271,48 +252,21 @@ int main(int argc, char* argv[]) {
         double v_left  = (cmd_v - cmd_omega * TRACK_WIDTH / 2.0) / WHEEL_RADIUS;
 
         // Wheel order: 0=front-left, 1=front-right, 2=rear-left, 3=rear-right
-        rover->SetWheelDesiredVelocity(0, v_left);
-        rover->SetWheelDesiredVelocity(1, v_right);
-        rover->SetWheelDesiredVelocity(2, v_left);
-        rover->SetWheelDesiredVelocity(3, v_right);
+        const std::array<double, 4> wheel_cmd = {v_left, v_right, v_left, v_right};
+        for (int i = 0; i < 4; i++)
+            rover->SetWheelDesiredVelocity(i, wheel_cmd[i]);
 
-        // ---- wheel states ----
-        double w_ang_vel[4], w_torque[4], w_sinkage[4];
-        for (int i = 0; i < 4; i++) {
-            w_ang_vel[i] = rover->m_wheel_motors[i]->GetMotorAngleDt();
-            w_torque[i]  = rover->m_wheel_motors[i]->GetMotorTorque();
-
-            double terrain_h = mterrain.GetHeight(rover->m_wheels[i]->GetPos());
-            double wheel_z   = rover->m_wheels[i]->GetPos().z();
-            w_sinkage[i]     = std::max(0.0, (terrain_h + WHEEL_RADIUS) - wheel_z);
-        }
-
-        double left_avg  = (w_sinkage[0] + w_sinkage[2]) / 2.0;
-        double right_avg = (w_sinkage[1] + w_sinkage[3]) / 2.0;
+        double left_avg  = s.LeftAvgSinkage();
+        double right_avg = s.RightAvgSinkage();
         double asymmetry = right_avg - left_avg; // positive = outer sinks more
 
         // ---- log ----
-        if (time - last_log_t >= LOG_INTERVAL - 1e-9) {
-            last_log_t = time;
+        if (logger.Due(time))
+            logger.Write(time, s, cmd_v, cmd_omega, wheel_cmd,
+                         {dist_to_goal, tx, ty, left_avg, right_avg, asymmetry,
+                          BEKKER_KPHI});
 
-            log_file << time << ","
-                     << pos.x() << "," << pos.y() << "," << pos.z() << ","
-                     << heading << ","
-                     << vel.x() << "," << vel.y() << ","
-                     << actual_lin_vel << "," << actual_ang_vel << ","
-                     << cmd_v << "," << cmd_omega << ","
-                     << dist_to_goal << ","
-                     << tx << "," << ty << ","
-                     << w_ang_vel[0] << "," << w_ang_vel[1] << ","
-                     << w_ang_vel[2] << "," << w_ang_vel[3] << ","
-                     << w_torque[0] << "," << w_torque[1] << ","
-                     << w_torque[2] << "," << w_torque[3] << ","
-                     << w_sinkage[0] << "," << w_sinkage[1] << ","
-                     << w_sinkage[2] << "," << w_sinkage[3] << ","
-                     << left_avg << "," << right_avg << "," << asymmetry << ","
-                     << BEKKER_KPHI << "\n";
-            log_file.flush();
-
+        if (print_timer.Due(time))
             std::cout << "[t=" << std::fixed << std::setprecision(1) << time << "s]"
                       << " pos=(" << std::setprecision(2) << px << "," << py << ")"
                       << " dist=" << dist_to_goal << "m"
@@ -321,18 +275,16 @@ int main(int argc, char* argv[]) {
                       << " left_sink=" << std::setprecision(4) << left_avg
                       << " right_sink=" << right_avg
                       << " asym=" << asymmetry << "\n";
-        }
 
         if (goal_reached) break;
 
         sys.DoStepDynamics(STEP_SIZE);
     }
 
-    log_file.close();
     if (!goal_reached) {
         std::cout << "Simulation ended without reaching goal.\n";
     }
-    std::cout << "Done. Log saved to: " << fname.str() << "\n";
+    std::cout << "Done. Log saved to: " << logger.Path() << "\n";
 
     rclcpp::shutdown();
     return 0;

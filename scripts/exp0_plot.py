@@ -121,12 +121,12 @@ def draw(_frame):
         t = df["time_s"]
 
         # Commanded velocity -- draw once per unique cmd value as a dashed line
-        cmd_v = df["cmd_linear_vel"].iloc[0]
+        cmd_v = df["cmd_v"].iloc[0]
         if cmd_v not in drawn_cmd:
             ax_vel.axhline(cmd_v, color="k", lw=1.0, ls="--",
                            label=f"cmd={cmd_v:.3f} m/s")
             drawn_cmd.add(cmd_v)
-        ax_vel.plot(t, df["actual_linear_vel"], color=color, lw=1.5, label=label)
+        ax_vel.plot(t, df["speed"], color=color, lw=1.5, label=label)
 
         # Lateral drift: y vs x  (ideal is y=0)
         ax_drift.plot(df["pos_x"], df["pos_y"], color=color, lw=1.5, label=label)

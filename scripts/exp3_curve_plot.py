@@ -3,11 +3,11 @@
 Experiment 3 (curve) — Trajectory error on alternating stiffness terrain,
 S-curve reference path (two semicircles, radius 0.75 m).
 
-  Arc 1: center=(0.75, 0), (0,0) -> over +Y -> (1.5, 0)  [left turn]
-  Arc 2: center=(2.25, 0), (1.5,0) -> under -Y -> (3.0, 0) [right turn]
+  Arc 1: center=(0.75, 0), (0,0) -> over +Y -> (1.5, 0)  [right turn]
+  Arc 2: center=(2.25, 0), (1.5,0) -> under -Y -> (3.0, 0) [left turn]
 
 Modes:
-  Single run:  python3 exp3_curve_plot.py --log path/to/exp3_kphi50000_5000_bw1.0.csv
+  Single run:  python3 exp3_curve_plot.py --log path/to/exp3curve_kphi50000_5000_bw1.0.csv
   Comparison:  python3 exp3_curve_plot.py --compare
   Motivation:  python3 exp3_curve_plot.py --motivate [--log path/to/csv]
   Live:        python3 exp3_curve_plot.py --live [--log path/to/csv]
@@ -28,9 +28,10 @@ import os
 import argparse
 from datetime import datetime
 
-HOME      = os.path.expanduser("~")
-LOGS_DIR  = os.path.join(HOME, "ros2_ws/src/chrono_sim/data_collection/logs")
-PLOTS_DIR = os.path.join(HOME, "ros2_ws/src/chrono_sim/data_collection/plots")
+PKG_DIR   = os.environ.get("CHRONO_SIM_PKG_DIR",
+                           os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+LOGS_DIR  = os.path.join(PKG_DIR, "data_collection/logs")
+PLOTS_DIR = os.path.join(PKG_DIR, "data_collection/plots")
 
 WHEEL_LABELS = ['FL(0)', 'FR(1)', 'RL(2)', 'RR(3)']
 WHEEL_COLORS = ['blue', 'red', 'cyan', 'orange']
@@ -40,7 +41,19 @@ WHEEL_COLORS = ['blue', 'red', 'cyan', 'orange']
 TURN_OMEGA_THRESH = 0.1   # rad/s
 
 # RMA window (matches adaptation_module spec: 20 steps @ 0.1s = 2s)
-RMA_WINDOW = 20
+# Windows are in SECONDS so plots don't depend on the logging rate
+RMA_WINDOW_S = 2.0    # s  (was 20 rows at 10 Hz)
+MAX_LAG_S    = 15.0   # s  (was 150 rows at 10 Hz)
+
+
+def log_dt(df):
+    """Median logging interval of a run (s)."""
+    return float(np.median(np.diff(df['time_s'].values)))
+
+
+def steps(df, seconds):
+    """Number of log rows spanning `seconds`."""
+    return max(1, int(round(seconds / log_dt(df))))
 
 
 def load_csv(path):
@@ -276,17 +289,17 @@ def plot_single(df, title="Exp3 Curve — Alternating Stiffness S-Curve"):
     t = df['time_s']
 
     # --- Cross-track error (+ band transitions + turn phases) ---
-    ang_vel_err = df['actual_ang_vel'] - df['cmd_ang_vel']
+    ang_vel_err = df['yaw_rate'] - df['cmd_omega']
     ax_cte.set_title("Angular Velocity: Commanded vs Actual")
     ax_cte.set_xlabel("time (s)")
     ax_cte.set_ylabel("rad/s")
     draw_band_shading(ax_cte, df)
     draw_band_transitions(ax_cte, df)
-    ax_cte.plot(t, df['cmd_ang_vel'],    color='steelblue',  linewidth=1.5,
+    ax_cte.plot(t, df['cmd_omega'],    color='steelblue',  linewidth=1.5,
                 label='cmd ω', zorder=3)
-    ax_cte.plot(t, df['actual_ang_vel'], color='crimson',    linewidth=1.5,
+    ax_cte.plot(t, df['yaw_rate'], color='crimson',    linewidth=1.5,
                 label='actual ω', zorder=3)
-    ax_cte.fill_between(t, df['cmd_ang_vel'], df['actual_ang_vel'],
+    ax_cte.fill_between(t, df['cmd_omega'], df['yaw_rate'],
                         alpha=0.2, color='purple', label='ω error', zorder=2)
     ax_cte.axhline(0, color='k', linestyle='--', alpha=0.4)
     ax_cte.legend(fontsize=7, loc='upper right')
@@ -342,9 +355,9 @@ def plot_single(df, title="Exp3 Curve — Alternating Stiffness S-Curve"):
     draw_band_shading(ax_vel, df)
     ax_vel.plot(t, df['vel_residual'], color='teal', linewidth=1.5,
                 label='residual')
-    ax_vel.plot(t, df['cmd_lin_vel'], 'b--', linewidth=1, alpha=0.6,
+    ax_vel.plot(t, df['cmd_v'], 'b--', linewidth=1, alpha=0.6,
                 label='cmd v')
-    ax_vel.plot(t, df['actual_lin_vel'], 'b-', linewidth=1, alpha=0.8,
+    ax_vel.plot(t, df['speed'], 'b-', linewidth=1, alpha=0.8,
                 label='actual v')
     ax_vel.legend(fontsize=7)
     ax_vel.grid(True, alpha=0.3)
@@ -414,7 +427,7 @@ def plot_comparison(runs):
         label_list.append(label)
 
         # Turn vs straight peak |CTE|
-        turning_mask = np.abs(df['cmd_ang_vel'].values) > TURN_OMEGA_THRESH
+        turning_mask = np.abs(df['cmd_omega'].values) > TURN_OMEGA_THRESH
         abs_cte = np.abs(df['cross_track_error'].values)
         turn_cte     = abs_cte[turning_mask]
         straight_cte = abs_cte[~turning_mask]
@@ -496,7 +509,7 @@ def compute_lagged_correlation(df, max_lag_steps=100):
     """
     csd  = df['cum_sinkage_diff'].values
     cte  = np.abs(df['cross_track_error'].values)
-    dt   = df['time_s'].iloc[1] - df['time_s'].iloc[0]  # log interval
+    dt   = log_dt(df)  # log interval
 
     lags_s = []
     corrs  = []
@@ -514,11 +527,13 @@ def compute_lagged_correlation(df, max_lag_steps=100):
     return np.array(lags_s), np.array(corrs)
 
 
-def compute_rma_window_features(df, window=RMA_WINDOW):
+def compute_rma_window_features(df, window=None):
     """
     For each timestep t, compute mean and std of vel_residual over
     the preceding `window` steps. Returns arrays aligned with df[window:].
     """
+    if window is None:
+        window = steps(df, RMA_WINDOW_S)
     vr   = df['vel_residual'].values
     cte  = np.abs(df['cross_track_error'].values)
     t    = df['time_s'].values
@@ -559,7 +574,7 @@ def plot_motivation(df, title="Exp3 Curve — RMA Motivation"):
     # ------------------------------------------------------------------
     # Panel 1 — Lagged correlation
     # ------------------------------------------------------------------
-    lags_s, corrs = compute_lagged_correlation(df, max_lag_steps=150)
+    lags_s, corrs = compute_lagged_correlation(df, max_lag_steps=steps(df, MAX_LAG_S))
 
     ax_lag.plot(lags_s, corrs, color='indigo', linewidth=2)
     ax_lag.axhline(0, color='k', linestyle='--', alpha=0.4)
@@ -572,7 +587,7 @@ def plot_motivation(df, title="Exp3 Curve — RMA Motivation"):
                        label=f'peak corr @ τ={lags_s[peak_idx]:.1f}s '
                              f'(r={corrs[peak_idx]:.2f})')
         # Mark the RMA window length
-        rma_lag = RMA_WINDOW * (t.iloc[1] - t.iloc[0])
+        rma_lag = RMA_WINDOW_S
         ax_lag.axvline(rma_lag, color='darkorange', linestyle=':',
                        linewidth=1.5, label=f'RMA window ({rma_lag:.1f}s)')
 
@@ -605,8 +620,8 @@ def plot_motivation(df, title="Exp3 Curve — RMA Motivation"):
                     label=f'linear fit (slope={coeffs[0]:.3f})')
 
     ax_rma.set_title(f"RMA Encoder Input vs |CTE|\n"
-                     f"mean(vel_residual, {RMA_WINDOW}-step window)  vs  |CTE(t)|")
-    ax_rma.set_xlabel(f"mean vel_residual over {RMA_WINDOW} steps (m/s)")
+                     f"mean(vel_residual, {RMA_WINDOW_S:.0f} s window)  vs  |CTE(t)|")
+    ax_rma.set_xlabel(f"mean vel_residual over {RMA_WINDOW_S:.0f} s (m/s)")
     ax_rma.set_ylabel("|CTE| (m)")
     ax_rma.legend(fontsize=8)
     ax_rma.grid(True, alpha=0.3)
@@ -694,7 +709,7 @@ def plot_motivation_comparison(runs):
 
     for idx, (label, df) in enumerate(runs):
         color  = cmap(idx)
-        lags_s, corrs = compute_lagged_correlation(df, max_lag_steps=150)
+        lags_s, corrs = compute_lagged_correlation(df, max_lag_steps=steps(df, MAX_LAG_S))
         ax_lag.plot(lags_s, corrs, color=color, linewidth=1.8, label=label)
 
         # Summary correlations
@@ -710,7 +725,7 @@ def plot_motivation_comparison(runs):
         label_list.append(label)
 
     dt = runs[0][1]['time_s'].iloc[1] - runs[0][1]['time_s'].iloc[0]
-    rma_lag = RMA_WINDOW * dt
+    rma_lag = RMA_WINDOW_S
     ax_lag.axvline(rma_lag, color='k', linestyle=':', linewidth=1.5,
                    label=f'RMA window ({rma_lag:.1f}s)')
     ax_lag.axhline(0, color='k', linestyle='--', alpha=0.4)
@@ -726,7 +741,7 @@ def plot_motivation_comparison(runs):
     ax_bar.bar(x - width / 2, r_inst_list, width,
                label='instantaneous sinkage_diff', color='steelblue', alpha=0.85)
     ax_bar.bar(x + width / 2, r_rma_list,  width,
-               label=f'RMA window ({RMA_WINDOW} steps)', color='darkorange', alpha=0.85)
+               label=f'RMA window ({RMA_WINDOW_S:.0f} s)', color='darkorange', alpha=0.85)
     ax_bar.set_xticks(x)
     ax_bar.set_xticklabels(label_list, rotation=15, ha='right', fontsize=8)
     ax_bar.set_ylabel("Pearson r with |CTE|")
@@ -814,11 +829,11 @@ def plot_live(log_path):
         # Cross-track error
         draw_band_shading(ax_cte, df)
         draw_band_transitions(ax_cte, df)
-        ax_cte.plot(t, df['cmd_ang_vel'],    color='steelblue', linewidth=1.5,
+        ax_cte.plot(t, df['cmd_omega'],    color='steelblue', linewidth=1.5,
                     label='cmd ω', zorder=3)
-        ax_cte.plot(t, df['actual_ang_vel'], color='crimson',   linewidth=1.5,
+        ax_cte.plot(t, df['yaw_rate'], color='crimson',   linewidth=1.5,
                     label='actual ω', zorder=3)
-        ax_cte.fill_between(t, df['cmd_ang_vel'], df['actual_ang_vel'],
+        ax_cte.fill_between(t, df['cmd_omega'], df['yaw_rate'],
                             alpha=0.2, color='purple', label='ω error', zorder=2)
         ax_cte.axhline(0, color='k', linestyle='--', alpha=0.4)
         ax_cte.set_title("Angular Velocity: Commanded vs Actual")
@@ -866,8 +881,8 @@ def plot_live(log_path):
         # Velocity residual
         draw_band_shading(ax_vel, df)
         ax_vel.plot(t, df['vel_residual'],   color='teal', linewidth=1.5, label='residual')
-        ax_vel.plot(t, df['cmd_lin_vel'],    'b--', linewidth=1, alpha=0.6, label='cmd v')
-        ax_vel.plot(t, df['actual_lin_vel'], 'b-',  linewidth=1, alpha=0.8, label='actual v')
+        ax_vel.plot(t, df['cmd_v'],    'b--', linewidth=1, alpha=0.6, label='cmd v')
+        ax_vel.plot(t, df['speed'], 'b-',  linewidth=1, alpha=0.8, label='actual v')
         ax_vel.set_title("Velocity Residual (actual − cmd)")
         ax_vel.set_xlabel("time (s)")
         ax_vel.set_ylabel("m/s")
@@ -911,9 +926,9 @@ def main():
     parser = argparse.ArgumentParser(
         description="Plot Experiment 3 Curve — S-curve on alternating stiffness terrain")
     parser.add_argument('--log',      default=None,
-                        help="Path to a single exp3_kphi*.csv")
+                        help="Path to a single exp3curve_kphi*.csv")
     parser.add_argument('--compare',  action='store_true',
-                        help="Compare all exp3_kphi*.csv in the logs dir")
+                        help="Compare all exp3curve_kphi*.csv in the logs dir")
     parser.add_argument('--motivate', action='store_true',
                         help="Generate RMA motivation plots (single or all runs)")
     parser.add_argument('--live',     action='store_true',
@@ -925,7 +940,7 @@ def main():
     def resolve_log():
         if args.log:
             return args.log
-        candidates = sorted(glob.glob(os.path.join(LOGS_DIR, "exp3_kphi*.csv")))
+        candidates = sorted(glob.glob(os.path.join(LOGS_DIR, "exp3curve_kphi*.csv")))
         if candidates:
             path = candidates[-1]
             print(f"No --log specified; using most recent: {path}")
@@ -934,7 +949,7 @@ def main():
         return None
 
     def load_all_runs():
-        pattern = os.path.join(LOGS_DIR, "exp3_kphi*.csv")
+        pattern = os.path.join(LOGS_DIR, "exp3curve_kphi*.csv")
         paths   = sorted(glob.glob(pattern))
         if not paths:
             print(f"No files matching: {pattern}")
@@ -959,7 +974,7 @@ def main():
                 print(f"File not yet created, will watch: {log_path}")
             else:
                 print("No log path specified and no existing logs found. "
-                      "Use --log path/to/exp3_kphi*.csv")
+                      "Use --log path/to/exp3curve_kphi*.csv")
                 return
         plot_live(log_path)
 

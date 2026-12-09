@@ -1,25 +1,25 @@
 // Experiment 4 — Concentric stiffness rings with inward spiral path
 //
 // The rover starts at the outer edge of a set of concentric stiffness rings,
-// facing +Y, and navigates toward the center using pure pursuit with a 1m
-// lookahead radius.  As it spirals inward it crosses progressively softer
-// terrain, inducing changing sinkage and slip dynamics.
+// heading 3*pi/4 (135 deg, up-left), and navigates toward the center using
+// pure pursuit with a 1m lookahead radius.  As it curves inward it crosses
+// progressively softer terrain, inducing changing sinkage and slip dynamics.
 //
-// Ring layout (radii from center, stiffness decreasing inward):
-//   r in [2.0, 2.5] m  →  Kphi = 40000  Pa/m^n  (stiffest)
-//   r in [1.5, 2.0] m  →  Kphi = 30000  Pa/m^n
-//   r in [1.0, 1.5] m  →  Kphi = 20000  Pa/m^n
+// Ring layout (radii from center, stiffness decreasing inward; matches RING_KPHI):
+//   r in [2.0, 2.5] m  →  Kphi = 40000  Pa/m^n  (stiffest; also used for r > 2.5)
+//   r in [1.5, 2.0] m  →  Kphi = 20000  Pa/m^n
+//   r in [1.0, 1.5] m  →  Kphi = 10000  Pa/m^n
 //   r in [0.5, 1.0] m  →  Kphi =  5000  Pa/m^n
 //   r in [0.0, 0.5] m  →  Kphi =  2000  Pa/m^n  (softest, center)
 //
-// Start: (2.5, 0) facing +Y
+// Start: (2.5, 0) heading 3*pi/4
 // Goal:  (0, 0)   — center of rings
 //
 // Usage:
-//   ./exp4_concentric_stiffness
+//   ./exp4_concentric_stiffness [--run-id ID] [--estimator NAME] [--log-hz HZ]
 //
-// Outputs:
-//   data_collection/logs/exp4_concentric.csv
+// Outputs (base columns: see sim_tools/ExperimentLogger.h):
+//   data_collection/logs/exp4_concentric2[_<run_id>].csv
 
 // Chrono
 #include "chrono/physics/ChSystemSMC.h"
@@ -43,6 +43,7 @@
 // Sim Tools
 #include "sim_tools/RoverFactory.h"
 #include "sim_tools/Rover.h"
+#include "sim_tools/ExperimentLogger.h"
 
 using namespace chrono;
 
@@ -73,7 +74,7 @@ static const double MESH_RESOLUTION = 0.02;  // m
 
 static const double START_X       =  2.5;
 static const double START_Y       =  0.0;
-static const double START_HEADING =  M_PI * 3.0 / 4.0;  // facing +Y
+static const double START_HEADING =  M_PI * 3.0 / 4.0;  // 135 deg (up-left), not +Y
 static const double GOAL_X        =  0.0;
 static const double GOAL_Y        =  0.0;
 static const double GOAL_TOLERANCE = 0.1;  // m
@@ -92,7 +93,6 @@ static const double TRACK_WIDTH  = 0.56;   // m
 
 // Simulation
 static const double STEP_SIZE    = 0.001;  // s
-static const double LOG_INTERVAL = 0.1;    // s
 static const double SIM_DURATION = 180.0;  // s safety cutoff
 
 // =============================================================================
@@ -177,12 +177,14 @@ double PurePursuitOmega(double px, double py, double heading,
 // =============================================================================
 
 int main(int argc, char* argv[]) {
+    sim_tools::CommonArgs args = sim_tools::ParseCommonArgs(argc, argv);
     rclcpp::init(argc, argv);
     std::signal(SIGINT, signal_handler);
     SetChronoDataPath("/usr/local/share/chrono/data/");
 
     std::cout << "Exp4 — concentric stiffness rings, inward spiral\n"
-              << "  Start: (" << START_X << ", " << START_Y << ") heading=+Y\n"
+              << "  Start: (" << START_X << ", " << START_Y << ") heading="
+              << START_HEADING << " rad\n"
               << "  Goal:  (" << GOAL_X  << ", " << GOAL_Y  << ")\n"
               << "  Rings (outer->inner): ";
     for (int i = 0; i < (int)RING_COUNT; i++)
@@ -194,7 +196,7 @@ int main(int argc, char* argv[]) {
     ChSystemSMC sys;
     sys.SetGravitationalAcceleration(ChVector3d(0, 0, -9.81));
     auto collsys = chrono_types::make_shared<ChCollisionSystemBullet>();
-    sys.SetNumThreads(4, 8, 1);
+    sys.SetNumThreads(4, 1, 1);   // 4 Chrono threads (SCM ray casting); 1 collision thread: 2 parallel runs fit 8 cores
     collsys->SetNumThreads(4);
     sys.SetCollisionSystem(collsys);
     sys.SetSolverType(ChSolver::Type::BARZILAIBORWEIN);
@@ -210,48 +212,28 @@ int main(int argc, char* argv[]) {
     mterrain.EnableBulldozing(false);
 
     // ------------------------------------------------------------------
-    // Rover — start at (2.5, 0) facing +Y
+    // Rover — start at (2.5, 0) heading START_HEADING
     // ------------------------------------------------------------------
     ChVector3d rover_start(START_X, START_Y, 0.35);
     RoverFactory roverfactory(&sys);
     auto rover = roverfactory.BuildRover(
         rover_start, QuatFromAngleZ(START_HEADING), {});
-    rover->AddMovingPatchesAndCollisions(mterrain);
+    rover->AddActiveDomainesAndCollisions(mterrain);
+    sim_tools::CheckWheelOrder(*rover);
 
     // ------------------------------------------------------------------
     // Output CSV
     // ------------------------------------------------------------------
-    std::ostringstream fname;
-    fname << std::string(getenv("HOME"))
-          << "/ros2_ws/src/chrono_sim/data_collection/logs/exp4_concentric2.csv";
+    sim_tools::ExperimentLogger logger("exp4_concentric2", args,
+        {"dist_to_goal", "radius_from_center", "ring_idx", "kphi_at_rover",
+         "left_avg_sinkage", "right_avg_sinkage", "sinkage_diff_lr",
+         "torque_left_avg", "torque_right_avg", "torque_diff_lr",
+         "cum_left_sinkage", "cum_right_sinkage", "cum_sinkage_diff",
+         "vel_residual"});
+    if (!logger.IsOpen()) return 1;
 
-    std::ofstream log_file(fname.str());
-    if (!log_file.is_open()) {
-        std::cerr << "Failed to open log file: " << fname.str() << "\n";
-        return 1;
-    }
-
-    log_file << "time_s,"
-             << "pos_x,pos_y,pos_z,"
-             << "heading_rad,"
-             << "vel_x,vel_y,"
-             << "actual_lin_vel,actual_ang_vel,"
-             << "cmd_lin_vel,cmd_ang_vel,"
-             << "dist_to_goal,"
-             << "radius_from_center,"
-             << "ring_idx,kphi_at_rover,"
-             << "w0_ang_vel,w1_ang_vel,w2_ang_vel,w3_ang_vel,"
-             << "w0_torque,w1_torque,w2_torque,w3_torque,"
-             << "w0_sinkage,w1_sinkage,w2_sinkage,w3_sinkage,"
-             << "left_avg_sinkage,right_avg_sinkage,sinkage_diff_lr,"
-             << "torque_left_avg,torque_right_avg,torque_diff_lr,"
-             << "cum_left_sinkage,cum_right_sinkage,cum_sinkage_diff,"
-             << "vel_residual\n";
-
-    // ------------------------------------------------------------------
-    // Simulation loop
-    // ------------------------------------------------------------------
-    double last_log_t   = -1.0;
+    sim_tools::RoverSampler sampler(*rover, mterrain, WHEEL_RADIUS);
+    sim_tools::PrintTimer   print_timer(1.0);
     bool   goal_reached = false;
     double cum_left_sink  = 0.0;
     double cum_right_sink = 0.0;
@@ -260,18 +242,12 @@ int main(int argc, char* argv[]) {
         double time = sys.GetChTime();
 
         // ---- rover state ----
-        ChVector3d     pos = rover->m_body->GetPos();
-        ChQuaternion<> rot = rover->m_body->GetRot();
-        ChVector3d     vel = rover->m_body->GetPosDt();
+        sim_tools::RoverSample s = sampler.Sample();
+        double px      = s.pos.x();
+        double py      = s.pos.y();
+        double heading = s.heading;
 
-        double px      = pos.x();
-        double py      = pos.y();
-        double heading = rot.GetCardanAnglesXYZ().z();
-
-        double actual_lin_vel = std::hypot(vel.x(), vel.y());
-        double actual_ang_vel = rover->m_body->GetAngVelParent().z();
-
-        double dist_to_goal      = std::hypot(px - GOAL_X, py - GOAL_Y);
+        double dist_to_goal     = std::hypot(px - GOAL_X, py - GOAL_Y);
         double radius_from_center = dist_to_goal;
 
         if (!goal_reached && dist_to_goal < GOAL_TOLERANCE) {
@@ -300,23 +276,15 @@ int main(int argc, char* argv[]) {
         double v_right = (cmd_v + cmd_omega * TRACK_WIDTH / 2.0) / WHEEL_RADIUS;
         double v_left  = (cmd_v - cmd_omega * TRACK_WIDTH / 2.0) / WHEEL_RADIUS;
 
-        rover->SetWheelDesiredVelocity(0, v_left);
-        rover->SetWheelDesiredVelocity(1, v_right);
-        rover->SetWheelDesiredVelocity(2, v_left);
-        rover->SetWheelDesiredVelocity(3, v_right);
+        const std::array<double, 4> wheel_cmd = {v_left, v_right, v_left, v_right};
+        for (int i = 0; i < 4; i++)
+            rover->SetWheelDesiredVelocity(i, wheel_cmd[i]);
 
         // ---- wheel states ----
-        double w_ang_vel[4], w_torque[4], w_sinkage[4];
-        for (int i = 0; i < 4; i++) {
-            w_ang_vel[i] = rover->m_wheel_motors[i]->GetMotorAngleDt();
-            w_torque[i]  = rover->m_wheel_motors[i]->GetMotorTorque();
-            double terrain_h = mterrain.GetHeight(rover->m_wheels[i]->GetPos());
-            double wheel_z   = rover->m_wheels[i]->GetPos().z();
-            w_sinkage[i]     = std::max(0.0, (terrain_h + WHEEL_RADIUS) - wheel_z);
-        }
+        const auto& w_torque = s.wheel_torque;
 
-        double left_avg_sink  = (w_sinkage[0] + w_sinkage[2]) / 2.0;
-        double right_avg_sink = (w_sinkage[1] + w_sinkage[3]) / 2.0;
+        double left_avg_sink  = s.LeftAvgSinkage();
+        double right_avg_sink = s.RightAvgSinkage();
         double sinkage_diff   = right_avg_sink - left_avg_sink;
 
         double torque_left    = (std::abs(w_torque[0]) + std::abs(w_torque[2])) / 2.0;
@@ -327,52 +295,35 @@ int main(int argc, char* argv[]) {
         cum_right_sink += right_avg_sink * STEP_SIZE;
         double cum_sinkage_diff = cum_right_sink - cum_left_sink;
 
-        double vel_residual  = actual_lin_vel - cmd_v;
+        double vel_residual  = s.speed - cmd_v;
         double kphi_at_rover = soil_cb->KphiAt(px, py);
         int    ring_at_rover = soil_cb->RingIdx(std::hypot(px, py));
 
         // ---- log ----
-        if (time - last_log_t >= LOG_INTERVAL - 1e-9) {
-            last_log_t = time;
+        if (logger.Due(time))
+            logger.Write(time, s, cmd_v, cmd_omega, wheel_cmd,
+                         {dist_to_goal, radius_from_center, ring_at_rover, kphi_at_rover,
+                          left_avg_sink, right_avg_sink, sinkage_diff,
+                          torque_left, torque_right, torque_diff,
+                          cum_left_sink, cum_right_sink, cum_sinkage_diff,
+                          vel_residual});
 
-            log_file << time << ","
-                     << px << "," << py << "," << pos.z() << ","
-                     << heading << ","
-                     << vel.x() << "," << vel.y() << ","
-                     << actual_lin_vel << "," << actual_ang_vel << ","
-                     << cmd_v << "," << cmd_omega << ","
-                     << dist_to_goal << ","
-                     << radius_from_center << ","
-                     << ring_at_rover << "," << kphi_at_rover << ","
-                     << w_ang_vel[0] << "," << w_ang_vel[1] << ","
-                     << w_ang_vel[2] << "," << w_ang_vel[3] << ","
-                     << w_torque[0] << "," << w_torque[1] << ","
-                     << w_torque[2] << "," << w_torque[3] << ","
-                     << w_sinkage[0] << "," << w_sinkage[1] << ","
-                     << w_sinkage[2] << "," << w_sinkage[3] << ","
-                     << left_avg_sink << "," << right_avg_sink << "," << sinkage_diff << ","
-                     << torque_left << "," << torque_right << "," << torque_diff << ","
-                     << cum_left_sink << "," << cum_right_sink << "," << cum_sinkage_diff << ","
-                     << vel_residual << "\n";
-            log_file.flush();
-
+        if (print_timer.Due(time))
             std::cout << "[t=" << std::fixed << std::setprecision(1) << time << "s]"
                       << " pos=(" << std::setprecision(2) << px << "," << py << ")"
                       << " r=" << std::setprecision(2) << radius_from_center
                       << " ring=" << ring_at_rover
                       << " kphi=" << std::setprecision(0) << kphi_at_rover
                       << " sink_diff=" << std::setprecision(4) << sinkage_diff << "\n";
-        }
 
         if (goal_reached) break;
 
         sys.DoStepDynamics(STEP_SIZE);
     }
 
-    log_file.close();
     if (!goal_reached)
         std::cout << "Simulation ended before reaching goal.\n";
-    std::cout << "Done. Log saved to: " << fname.str() << "\n";
+    std::cout << "Done. Log saved to: " << logger.Path() << "\n";
 
     rclcpp::shutdown();
     return 0;

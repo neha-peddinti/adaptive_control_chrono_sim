@@ -62,8 +62,29 @@ output_frames/*
 scripts/frames/frame*.png
 scripts/frames/
 
+# Sweep runner output
+sweep.log
+sweep.pid
+
+# Python
+__pycache__/
+*.pyc
+
+# Simulation logs: ~240 MB, regenerate with scripts/run_sweep.py
+data_collection/logs/
+
+# Generated KNODE plots (knode.baseline / coverage / compare) and torch
+# checkpoints (knode/models/*/model.json already holds the weights)
+data_collection/plots/knode/
+knode/models/*/model.pt
+
+# CMake build directory
+build/
+
+# Personal scratch
+commands.txt
+
 # Baseline experiment raw logs (keep configs, summaries, figures, fits)
 results/baselines/**/trials/*/*.csv
 results/baselines/excitation/
-__pycache__/
 .pytest_cache/

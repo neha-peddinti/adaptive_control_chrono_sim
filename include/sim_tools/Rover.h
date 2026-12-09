@@ -31,7 +31,7 @@ public:
     
     /// @brief Enables collisions for all of the collision bodies of the robot (body, and legs), and creates SCM moving patches for each of them.
     /// @param mterrain The SCM terrain
-    void AddMovingPatchesAndCollisions(chrono::vehicle::SCMTerrain mterrain);
+    void AddActiveDomainesAndCollisions(chrono::vehicle::SCMTerrain mterrain);
 
     
 

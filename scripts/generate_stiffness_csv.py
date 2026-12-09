@@ -21,8 +21,8 @@ STIFFNESS_HIGH = 4e6
 STIFFNESS_LOW  = 2e6
 
 output_path = os.path.join(
-    os.path.expanduser("~"),
-    "ros2_ws/src/chrono_sim/scripts/stiffness_straight_line.csv"
+    os.path.dirname(os.path.abspath(__file__)),
+    "stiffness_straight_line.csv"
 )
 
 xs = np.arange(X_MIN, X_MAX + RESOLUTION, RESOLUTION)

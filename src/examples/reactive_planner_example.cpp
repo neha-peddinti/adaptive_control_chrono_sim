@@ -19,6 +19,7 @@
 #include "sim_tools/RoverFactory.h"
 #include "sim_tools/Rover.h"
 #include "sim_tools/VariableSoilParams.h"
+#include "sim_tools/Paths.h"
 
 using namespace chrono;
 using namespace chrono::irrlicht;
@@ -132,10 +133,8 @@ int main(int argc, char* argv[]) {
     // Z-up: SCMTerrain is also Z-up by default, no plane rotation needed.
     mterrain.Initialize(TERRAIN_LENGTH, TERRAIN_WIDTH, MESH_RESOLUTION);
 
-    std::string map_csv = std::string(getenv("HOME")) +
-                          "/ros2_ws/src/chrono_sim/scripts/map.csv";
-    std::string map_png = std::string(getenv("HOME")) +
-                          "/ros2_ws/src/chrono_sim/scripts/Map_flipped.png";
+    std::string map_csv = sim_tools::PackagePath("scripts/map.csv");
+    std::string map_png = sim_tools::PackagePath("scripts/Map_flipped.png");
 
     auto soil_params = chrono_types::make_shared<VariableSoilParams>(map_csv, 1.0);
     mterrain.RegisterSoilParametersCallback(soil_params);
@@ -150,7 +149,7 @@ int main(int argc, char* argv[]) {
     RoverFactory roverfactory(&sys);
     auto rover = roverfactory.BuildRover(
         start_pos, QuatFromAngleZ(START_HEADING), {});
-    rover->AddMovingPatchesAndCollisions(mterrain);
+    rover->AddActiveDomainesAndCollisions(mterrain);
 
     // ------------------------------------------------------------------
     // Irrlicht visualisation

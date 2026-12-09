@@ -30,16 +30,17 @@ import os
 import argparse
 from datetime import datetime
 
-HOME      = os.path.expanduser("~")
-LOGS_DIR  = os.path.join(HOME, "ros2_ws/src/chrono_sim/data_collection/logs")
-PLOTS_DIR = os.path.join(HOME, "ros2_ws/src/chrono_sim/data_collection/plots")
+PKG_DIR   = os.environ.get("CHRONO_SIM_PKG_DIR",
+                           os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+LOGS_DIR  = os.path.join(PKG_DIR, "data_collection/logs")
+PLOTS_DIR = os.path.join(PKG_DIR, "data_collection/plots")
 
 WHEEL_LABELS = ['FL(0)', 'FR(1)', 'RL(2)', 'RR(3)']
 WHEEL_COLORS = ['blue', 'red', 'cyan', 'orange']
 
 # Ring geometry (outer to inner)
 RING_RADII = [2.5, 2.0, 1.5, 1.0, 0.5, 0.0]  # boundaries
-RING_KPHI  = [40000, 30000, 20000, 5000, 2000]
+RING_KPHI  = [40000, 20000, 10000, 5000, 2000]  # must match RING_KPHI in exp4_concentric_stiffness.cpp
 RING_COLORS = ['#2166ac', '#4393c3', '#92c5de', '#f4a582', '#d6604d']  # blue->red
 
 START_POS = (2.5, 0.0)
@@ -163,7 +164,7 @@ def plot_trajectory(df, ax=None, title="Exp4: Concentric Stiffness Trajectory"):
         fig.suptitle(f"{title}", fontsize=12)
 
     px, py = df['pos_x'].values, df['pos_y'].values
-    ang_err = np.abs(df['actual_ang_vel'].values - df['cmd_ang_vel'].values)
+    ang_err = np.abs(df['yaw_rate'].values - df['cmd_omega'].values)
 
     # Ring shading
     draw_rings_xy(ax)
@@ -231,11 +232,11 @@ def plot_single(df):
     # --- Angular velocity: commanded vs actual ---
     draw_ring_shading_time(ax_angvel, df)
     draw_ring_transitions(ax_angvel, df)
-    ax_angvel.plot(t, df['cmd_ang_vel'],          color='steelblue', linewidth=1.5,
+    ax_angvel.plot(t, df['cmd_omega'],          color='steelblue', linewidth=1.5,
                    label='cmd ω', zorder=3)
-    ax_angvel.plot(t, smooth(df['actual_ang_vel']), color='crimson',   linewidth=1.5,
+    ax_angvel.plot(t, smooth(df['yaw_rate']), color='crimson',   linewidth=1.5,
                    label='actual ω', zorder=3)
-    ax_angvel.fill_between(t, df['cmd_ang_vel'], smooth(df['actual_ang_vel']),
+    ax_angvel.fill_between(t, df['cmd_omega'], smooth(df['yaw_rate']),
                            alpha=0.2, color='purple', label='ω error', zorder=2)
     ax_angvel.axhline(0, color='k', linestyle='--', alpha=0.4)
     ax_angvel.set_title("Angular Velocity: Commanded vs Actual")
@@ -279,9 +280,9 @@ def plot_single(df):
     draw_ring_shading_time(ax_vel, df)
     ax_vel.plot(t, smooth(df['vel_residual']),   color='teal', linewidth=1.5,
                 label='residual')
-    ax_vel.plot(t, df['cmd_lin_vel'],    'b--', linewidth=1, alpha=0.6,
+    ax_vel.plot(t, df['cmd_v'],    'b--', linewidth=1, alpha=0.6,
                 label='cmd v')
-    ax_vel.plot(t, smooth(df['actual_lin_vel']), 'b-',  linewidth=1, alpha=0.8,
+    ax_vel.plot(t, smooth(df['speed']), 'b-',  linewidth=1, alpha=0.8,
                 label='actual v')
     ax_vel.set_title("Velocity Residual (actual − cmd)")
     ax_vel.set_xlabel("time (s)")
@@ -352,11 +353,11 @@ def plot_live(log_path):
         # Angular velocity
         draw_ring_shading_time(ax_angvel, df)
         draw_ring_transitions(ax_angvel, df)
-        ax_angvel.plot(t, df['cmd_ang_vel'],          color='steelblue', linewidth=1.5,
+        ax_angvel.plot(t, df['cmd_omega'],          color='steelblue', linewidth=1.5,
                        label='cmd ω')
-        ax_angvel.plot(t, smooth(df['actual_ang_vel']), color='crimson',   linewidth=1.5,
+        ax_angvel.plot(t, smooth(df['yaw_rate']), color='crimson',   linewidth=1.5,
                        label='actual ω')
-        ax_angvel.fill_between(t, df['cmd_ang_vel'], smooth(df['actual_ang_vel']),
+        ax_angvel.fill_between(t, df['cmd_omega'], smooth(df['yaw_rate']),
                                alpha=0.2, color='purple', label='ω error')
         ax_angvel.axhline(0, color='k', linestyle='--', alpha=0.4)
         ax_angvel.set_title("Angular Velocity: Commanded vs Actual")
@@ -396,9 +397,9 @@ def plot_live(log_path):
         draw_ring_shading_time(ax_vel, df)
         ax_vel.plot(t, smooth(df['vel_residual']),   color='teal', linewidth=1.5,
                     label='residual')
-        ax_vel.plot(t, df['cmd_lin_vel'],    'b--', linewidth=1, alpha=0.6,
+        ax_vel.plot(t, df['cmd_v'],    'b--', linewidth=1, alpha=0.6,
                     label='cmd v')
-        ax_vel.plot(t, smooth(df['actual_lin_vel']), 'b-',  linewidth=1, alpha=0.8,
+        ax_vel.plot(t, smooth(df['speed']), 'b-',  linewidth=1, alpha=0.8,
                     label='actual v')
         ax_vel.set_title("Velocity Residual (actual − cmd)")
         ax_vel.set_xlabel("time (s)")

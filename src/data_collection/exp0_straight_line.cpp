@@ -6,13 +6,13 @@
 // look reasonable before running the sinkage-asymmetry experiments.
 //
 // Usage:
-//   ./exp0_straight_line [wheel_vel_rad_s] [kphi]
+//   ./exp0_straight_line [wheel_vel_rad_s] [kphi] [--run-id ID] [--estimator NAME] [--log-hz HZ]
 //
 //   wheel_vel_rad_s — commanded wheel angular velocity (rad/s). Default: 1.0
 //   kphi            — Bekker Kphi (Pa/m^n).               Default: 50000
 //
-// Output:
-//   data_collection/logs/exp0_vel<vel>_kphi<kphi>.csv
+// Output (base columns: see sim_tools/ExperimentLogger.h):
+//   data_collection/logs/exp0_vel<vel>_kphi<kphi>[_<run_id>].csv
 
 // Chrono
 #include "chrono/physics/ChSystemSMC.h"
@@ -36,6 +36,7 @@
 // Sim Tools
 #include "sim_tools/RoverFactory.h"
 #include "sim_tools/Rover.h"
+#include "sim_tools/ExperimentLogger.h"
 
 using namespace chrono;
 
@@ -63,7 +64,6 @@ static const double WHEEL_RADIUS    = 0.305; // m
 static const double GOAL_DISTANCE   = 8.0;   // m  stop when rover travels this far
 
 static const double STEP_SIZE       = 0.001; // s
-static const double LOG_INTERVAL    = 0.1;   // s
 
 // =============================================================================
 // Signal handler
@@ -79,8 +79,9 @@ void signal_handler(int signum) {
 // =============================================================================
 
 int main(int argc, char* argv[]) {
-    if (argc > 1) WHEEL_VEL   = std::stod(argv[1]);
-    if (argc > 2) BEKKER_KPHI = std::stod(argv[2]);
+    sim_tools::CommonArgs args = sim_tools::ParseCommonArgs(argc, argv);
+    if (args.positional.size() > 0) WHEEL_VEL   = std::stod(args.positional[0]);
+    if (args.positional.size() > 1) BEKKER_KPHI = std::stod(args.positional[1]);
 
     rclcpp::init(argc, argv);
     std::signal(SIGINT, signal_handler);
@@ -100,7 +101,7 @@ int main(int argc, char* argv[]) {
     ChSystemSMC sys;
     sys.SetGravitationalAcceleration(ChVector3d(0, 0, -9.81));
     auto collsys = chrono_types::make_shared<ChCollisionSystemBullet>();
-    sys.SetNumThreads(4, 8, 1);
+    sys.SetNumThreads(4, 1, 1);   // 4 Chrono threads (SCM ray casting); 1 collision thread: 2 parallel runs fit 8 cores
     collsys->SetNumThreads(4);
     sys.SetCollisionSystem(collsys);
     sys.SetSolverType(ChSolver::Type::BARZILAIBORWEIN);
@@ -123,101 +124,56 @@ int main(int argc, char* argv[]) {
     ChVector3d rover_start(0.0, 0.0, 0.35);
     RoverFactory roverfactory(&sys);
     auto rover = roverfactory.BuildRover(rover_start, QUNIT, {});
-    rover->AddMovingPatchesAndCollisions(mterrain);
+    rover->AddActiveDomainesAndCollisions(mterrain);
+    sim_tools::CheckWheelOrder(*rover);
 
     // ------------------------------------------------------------------
     // Output CSV
     // ------------------------------------------------------------------
-    std::ostringstream fname;
-    fname << std::string(getenv("HOME"))
-          << "/ros2_ws/src/chrono_sim/data_collection/logs/exp0_vel"
-          << std::fixed << std::setprecision(2) << WHEEL_VEL
-          << "_kphi" << std::setprecision(0) << BEKKER_KPHI
-          << ".csv";
+    std::ostringstream stem;
+    stem << "exp0_vel" << std::fixed << std::setprecision(2) << WHEEL_VEL
+         << "_kphi" << std::setprecision(0) << BEKKER_KPHI;
 
-    std::ofstream log_file(fname.str());
-    if (!log_file.is_open()) {
-        std::cerr << "Failed to open log file: " << fname.str() << "\n";
-        return 1;
-    }
-
-    log_file << "time_s,"
-             << "pos_x,pos_y,pos_z,"
-             << "heading_rad,"
-             << "vel_x,vel_y,"
-             << "actual_linear_vel,"
-             << "cmd_linear_vel,"
-             << "w0_ang_vel,w1_ang_vel,w2_ang_vel,w3_ang_vel,"
-             << "w0_torque,w1_torque,w2_torque,w3_torque,"
-             << "w0_sinkage,w1_sinkage,w2_sinkage,w3_sinkage,"
-             << "wheel_vel,kphi\n";
+    sim_tools::ExperimentLogger logger(stem.str(), args, {"wheel_vel", "kphi"});
+    if (!logger.IsOpen()) return 1;
 
     // ------------------------------------------------------------------
     // Simulation loop
     // ------------------------------------------------------------------
-    double last_log_t = -1.0;
+    sim_tools::RoverSampler sampler(*rover, mterrain, WHEEL_RADIUS);
+    sim_tools::PrintTimer   print_timer(1.0);
+    const std::array<double, 4> wheel_cmd = {WHEEL_VEL, WHEEL_VEL, WHEEL_VEL, WHEEL_VEL};
 
     while (!g_terminate_requested.load()) {
         double time = sys.GetChTime();
-
-        ChVector3d     pos = rover->m_body->GetPos();
-        ChQuaternion<> rot = rover->m_body->GetRot();
-        ChVector3d     vel = rover->m_body->GetPosDt();
-
-        double heading        = rot.GetCardanAnglesXYZ().z();
-        double actual_lin_vel = std::sqrt(vel.x()*vel.x() + vel.y()*vel.y());
+        sim_tools::RoverSample s = sampler.Sample();
 
         // Constant equal velocity on all four wheels
         for (int i = 0; i < 4; i++)
-            rover->SetWheelDesiredVelocity(i, WHEEL_VEL);
+            rover->SetWheelDesiredVelocity(i, wheel_cmd[i]);
 
-        double w_ang_vel[4], w_torque[4], w_sinkage[4];
-        for (int i = 0; i < 4; i++) {
-            w_ang_vel[i] = rover->m_wheel_motors[i]->GetMotorAngleDt();
-            w_torque[i]  = rover->m_wheel_motors[i]->GetMotorTorque();
+        if (logger.Due(time))
+            logger.Write(time, s, cmd_linear_vel, 0.0, wheel_cmd,
+                         {WHEEL_VEL, BEKKER_KPHI});
 
-            double terrain_h = mterrain.GetHeight(rover->m_wheels[i]->GetPos());
-            double wheel_z   = rover->m_wheels[i]->GetPos().z();
-            w_sinkage[i]     = std::max(0.0, (terrain_h + WHEEL_RADIUS) - wheel_z);
-        }
-
-        if (time - last_log_t >= LOG_INTERVAL - 1e-9) {
-            last_log_t = time;
-
-            log_file << time << ","
-                     << pos.x() << "," << pos.y() << "," << pos.z() << ","
-                     << heading << ","
-                     << vel.x() << "," << vel.y() << ","
-                     << actual_lin_vel << ","
-                     << cmd_linear_vel << ","
-                     << w_ang_vel[0] << "," << w_ang_vel[1] << ","
-                     << w_ang_vel[2] << "," << w_ang_vel[3] << ","
-                     << w_torque[0] << "," << w_torque[1] << ","
-                     << w_torque[2] << "," << w_torque[3] << ","
-                     << w_sinkage[0] << "," << w_sinkage[1] << ","
-                     << w_sinkage[2] << "," << w_sinkage[3] << ","
-                     << WHEEL_VEL << "," << BEKKER_KPHI << "\n";
-            log_file.flush();
-
+        if (print_timer.Due(time))
             std::cout << "[t=" << std::fixed << std::setprecision(1) << time << "s]"
-                      << " x=" << std::setprecision(2) << pos.x()
-                      << " y=" << pos.y()
+                      << " x=" << std::setprecision(2) << s.pos.x()
+                      << " y=" << s.pos.y()
                       << " cmd_v=" << cmd_linear_vel
-                      << " act_v=" << actual_lin_vel
-                      << " sinkage=" << std::setprecision(4) << w_sinkage[0]
+                      << " act_v=" << s.speed
+                      << " sinkage=" << std::setprecision(4) << s.wheel_sinkage[0]
                       << "\n";
-        }
 
-        if (pos.x() >= GOAL_DISTANCE) {
-            std::cout << "Reached goal at x=" << pos.x() << " t=" << time << "s\n";
+        if (s.pos.x() >= GOAL_DISTANCE) {
+            std::cout << "Reached goal at x=" << s.pos.x() << " t=" << time << "s\n";
             break;
         }
 
         sys.DoStepDynamics(STEP_SIZE);
     }
 
-    log_file.close();
-    std::cout << "Done. Log saved to: " << fname.str() << "\n";
+    std::cout << "Done. Log saved to: " << logger.Path() << "\n";
 
     rclcpp::shutdown();
     return 0;

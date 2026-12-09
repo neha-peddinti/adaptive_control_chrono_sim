@@ -113,7 +113,7 @@ int main(int argc, char* argv[]) {
     RoverFactory RoverFactory(&sys);
 
     auto rover0 = RoverFactory.BuildRover(Rover_position, QUNIT, std::vector<ChVector3d>{});
-    rover0->AddMovingPatchesAndCollisions(mterrain);
+    rover0->AddActiveDomainesAndCollisions(mterrain);
 
     //Log wheel velocities
     const auto run_id = std::chrono::duration_cast<std::chrono::milliseconds>(

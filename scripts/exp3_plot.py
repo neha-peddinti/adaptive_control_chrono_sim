@@ -35,9 +35,10 @@ import os
 import argparse
 from datetime import datetime
 
-HOME      = os.path.expanduser("~")
-LOGS_DIR  = os.path.join(HOME, "ros2_ws/src/chrono_sim/data_collection/logs")
-PLOTS_DIR = os.path.join(HOME, "ros2_ws/src/chrono_sim/data_collection/plots")
+PKG_DIR   = os.environ.get("CHRONO_SIM_PKG_DIR",
+                           os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+LOGS_DIR  = os.path.join(PKG_DIR, "data_collection/logs")
+PLOTS_DIR = os.path.join(PKG_DIR, "data_collection/plots")
 
 WHEEL_LABELS = ['FL(0)', 'FR(1)', 'RL(2)', 'RR(3)']
 WHEEL_COLORS = ['blue', 'red', 'cyan', 'orange']
@@ -49,7 +50,19 @@ WAYPOINTS = [(-7.0, 0.0), (1.0, 0.0), (1.0, -5.0), (7.0, -5.0)]
 TURN_OMEGA_THRESH = 0.1   # rad/s
 
 # RMA window (matches adaptation_module spec: 20 steps @ 0.1s = 2s)
-RMA_WINDOW = 20
+# Windows are in SECONDS so plots don't depend on the logging rate
+RMA_WINDOW_S = 2.0    # s  (was 20 rows at 10 Hz)
+MAX_LAG_S    = 15.0   # s  (was 150 rows at 10 Hz)
+
+
+def log_dt(df):
+    """Median logging interval of a run (s)."""
+    return float(np.median(np.diff(df['time_s'].values)))
+
+
+def steps(df, seconds):
+    """Number of log rows spanning `seconds`."""
+    return max(1, int(round(seconds / log_dt(df))))
 
 
 
@@ -137,10 +150,10 @@ def draw_band_transitions(ax, df, alpha=0.7):
 
 def draw_turn_shading(ax, df, alpha=0.12):
     """Shade time regions where |cmd_omega| > TURN_OMEGA_THRESH (rover is turning)."""
-    if 'cmd_ang_vel' not in df.columns:
+    if 'cmd_omega' not in df.columns:
         return
     t      = df['time_s'].values
-    omega  = np.abs(df['cmd_ang_vel'].values)
+    omega  = np.abs(df['cmd_omega'].values)
     turning = omega > TURN_OMEGA_THRESH
 
     in_turn = False
@@ -330,9 +343,9 @@ def plot_single(df, title="Exp3:  Alternating Stiffness with Turns"):
     draw_band_shading(ax_vel, df)
     ax_vel.plot(t, smooth(df['vel_residual']), color='teal', linewidth=1.5,
                 label='residual')
-    ax_vel.plot(t, df['cmd_lin_vel'], 'b--', linewidth=1, alpha=0.6,
+    ax_vel.plot(t, df['cmd_v'], 'b--', linewidth=1, alpha=0.6,
                 label='cmd v')
-    ax_vel.plot(t, smooth(df['actual_lin_vel']), 'b-', linewidth=1, alpha=0.8,
+    ax_vel.plot(t, smooth(df['speed']), 'b-', linewidth=1, alpha=0.8,
                 label='actual v')
     ax_vel.legend(fontsize=7)
     ax_vel.grid(True, alpha=0.3)
@@ -403,7 +416,7 @@ def plot_comparison(runs):
         label_list.append(label)
 
         # Turn vs straight peak |CTE|
-        turning_mask = np.abs(df['cmd_ang_vel'].values) > TURN_OMEGA_THRESH
+        turning_mask = np.abs(df['cmd_omega'].values) > TURN_OMEGA_THRESH
         abs_cte = np.abs(df['cross_track_error'].values)
         turn_cte     = abs_cte[turning_mask]
         straight_cte = abs_cte[~turning_mask]
@@ -485,7 +498,7 @@ def compute_lagged_correlation(df, max_lag_steps=100):
     """
     csd  = df['cum_sinkage_diff'].values
     cte  = np.abs(df['cross_track_error'].values)
-    dt   = df['time_s'].iloc[1] - df['time_s'].iloc[0]  # log interval
+    dt   = log_dt(df)  # log interval
 
     lags_s = []
     corrs  = []
@@ -503,11 +516,13 @@ def compute_lagged_correlation(df, max_lag_steps=100):
     return np.array(lags_s), np.array(corrs)
 
 
-def compute_rma_window_features(df, window=RMA_WINDOW):
+def compute_rma_window_features(df, window=None):
     """
     For each timestep t, compute mean and std of vel_residual over
     the preceding `window` steps. Returns arrays aligned with df[window:].
     """
+    if window is None:
+        window = steps(df, RMA_WINDOW_S)
     vr   = df['vel_residual'].values
     cte  = np.abs(df['cross_track_error'].values)
     t    = df['time_s'].values
@@ -548,7 +563,7 @@ def plot_motivation(df, title="Exp3:  RMA Motivation"):
     # ------------------------------------------------------------------
     # Panel 1 — Lagged correlation
     # ------------------------------------------------------------------
-    lags_s, corrs = compute_lagged_correlation(df, max_lag_steps=150)
+    lags_s, corrs = compute_lagged_correlation(df, max_lag_steps=steps(df, MAX_LAG_S))
 
     ax_lag.plot(lags_s, corrs, color='indigo', linewidth=2)
     ax_lag.axhline(0, color='k', linestyle='--', alpha=0.4)
@@ -561,7 +576,7 @@ def plot_motivation(df, title="Exp3:  RMA Motivation"):
                        label=f'peak corr @ τ={lags_s[peak_idx]:.1f}s '
                              f'(r={corrs[peak_idx]:.2f})')
         # Mark the RMA window length
-        rma_lag = RMA_WINDOW * (t.iloc[1] - t.iloc[0])
+        rma_lag = RMA_WINDOW_S
         ax_lag.axvline(rma_lag, color='darkorange', linestyle=':',
                        linewidth=1.5, label=f'RMA window ({rma_lag:.1f}s)')
 
@@ -594,8 +609,8 @@ def plot_motivation(df, title="Exp3:  RMA Motivation"):
                     label=f'linear fit (slope={coeffs[0]:.3f})')
 
     ax_rma.set_title(f"RMA Encoder Input vs |CTE|\n"
-                     f"mean(vel_residual, {RMA_WINDOW}-step window)  vs  |CTE(t)|")
-    ax_rma.set_xlabel(f"mean vel_residual over {RMA_WINDOW} steps (m/s)")
+                     f"mean(vel_residual, {RMA_WINDOW_S:.0f} s window)  vs  |CTE(t)|")
+    ax_rma.set_xlabel(f"mean vel_residual over {RMA_WINDOW_S:.0f} s (m/s)")
     ax_rma.set_ylabel("|CTE| (m)")
     ax_rma.legend(fontsize=8)
     ax_rma.grid(True, alpha=0.3)
@@ -684,7 +699,7 @@ def plot_motivation_comparison(runs):
 
     for idx, (label, df) in enumerate(runs):
         color  = cmap(idx)
-        lags_s, corrs = compute_lagged_correlation(df, max_lag_steps=150)
+        lags_s, corrs = compute_lagged_correlation(df, max_lag_steps=steps(df, MAX_LAG_S))
         ax_lag.plot(lags_s, corrs, color=color, linewidth=1.8, label=label)
 
         # Summary correlations
@@ -700,7 +715,7 @@ def plot_motivation_comparison(runs):
         label_list.append(label)
 
     dt = runs[0][1]['time_s'].iloc[1] - runs[0][1]['time_s'].iloc[0]
-    rma_lag = RMA_WINDOW * dt
+    rma_lag = RMA_WINDOW_S
     ax_lag.axvline(rma_lag, color='k', linestyle=':', linewidth=1.5,
                    label=f'RMA window ({rma_lag:.1f}s)')
     ax_lag.axhline(0, color='k', linestyle='--', alpha=0.4)
@@ -716,7 +731,7 @@ def plot_motivation_comparison(runs):
     ax_bar.bar(x - width / 2, r_inst_list, width,
                label='instantaneous sinkage_diff', color='steelblue', alpha=0.85)
     ax_bar.bar(x + width / 2, r_rma_list,  width,
-               label=f'RMA window ({RMA_WINDOW} steps)', color='darkorange', alpha=0.85)
+               label=f'RMA window ({RMA_WINDOW_S:.0f} s)', color='darkorange', alpha=0.85)
     ax_bar.set_xticks(x)
     ax_bar.set_xticklabels(label_list, rotation=15, ha='right', fontsize=8)
     ax_bar.set_ylabel("Pearson r with |CTE|")
@@ -845,8 +860,8 @@ def plot_live(log_path):
         # Velocity residual
         draw_band_shading(ax_vel, df)
         ax_vel.plot(t, smooth(df['vel_residual']),   color='teal', linewidth=1.5, label='residual')
-        ax_vel.plot(t, df['cmd_lin_vel'],    'b--', linewidth=1, alpha=0.6, label='cmd v')
-        ax_vel.plot(t, smooth(df['actual_lin_vel']), 'b-',  linewidth=1, alpha=0.8, label='actual v')
+        ax_vel.plot(t, df['cmd_v'],    'b--', linewidth=1, alpha=0.6, label='cmd v')
+        ax_vel.plot(t, smooth(df['speed']), 'b-',  linewidth=1, alpha=0.8, label='actual v')
         ax_vel.set_title("Velocity Residual (actual − cmd)")
         ax_vel.set_xlabel("time (s)")
         ax_vel.set_ylabel("m/s")
