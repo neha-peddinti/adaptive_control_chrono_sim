@@ -7,10 +7,12 @@
 encoder:
   counts_per_rev: 2048        # wheel angle quantization; encoders cannot see slip
 
-gyro:                         # yaw rate, body z axis
-  noise_std: 0.002            # rad/s, white noise per sample
-  initial_bias_std: 0.005     # rad/s, constant offset drawn once per run
-  bias_walk_std: 0.0001       # rad/s/sqrt(s), slow bias drift
+gyro:                         # yaw rate, body z axis. Analog Devices ADIS16470 datasheet:
+                              # ARW 0.34 deg/sqrt(h), in-run bias stability 8 deg/h
+                              # (previous placeholders: noise 0.002, bias walk 0.0001)
+  noise_std: 0.00031          # rad/s, white noise per 0.1 s sample (ARW 9.9e-5 rad/sqrt(s) / sqrt(0.1))
+  initial_bias_std: 0.005     # rad/s, constant offset drawn once per run (removed by calibration)
+  bias_walk_std: 0.0000012    # rad/s/sqrt(s), reaches the 8 deg/h bias stability after ~1000 s
 
 visual_odometry:              # body-frame velocity
   speed_noise_std: 0.01       # m/s, white noise per sample (forward and lateral)

@@ -1,0 +1,53 @@
+% Exp10 tables (knode/exp10_figures.py). Needs \usepackage{booktabs,amsmath}.
+% Run tag n0_adis16470_s42. Errors in cm vs ground truth, scored from 4 s.
+
+\begin{table}[t]
+\centering
+\caption{Band map E1: circle concentric with the bands, 5 laps ($v_\text{ref}$ = 0.20 m/s, 354 s). Same controller and noisy dead-reckoned feedback for every row; only the corrector's model differs. Errors in cm against ground truth; best corrector in bold.}
+\label{tab:exp10_bandE1}
+\begin{tabular}{lcccc}
+\toprule
+Controller & RMS tracking & Final position & RMS controller & Final estimate \\
+ & error & error & error (estimate) & drift \\
+\midrule
+Pure pursuit only & 113.7 & 188.7 & 115.4 & 1.5 \\
++ $f_\text{known}$ corrector (baseline) & 3.1 & 5.3 & 1.0 & 2.9 \\
++ DOB corrector & \textbf{2.6} & 5.3 & 0.8 & 3.8 \\
++ KNODE corrector & 2.6 & \textbf{4.6} & 0.9 & 3.2 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[t]
+\centering
+\caption{Band map E2: circle 1.5 m off the band centre, 5 laps ($v_\text{ref}$ = 0.20 m/s, 354 s). Same controller and noisy dead-reckoned feedback for every row; only the corrector's model differs. Errors in cm against ground truth; best corrector in bold.}
+\label{tab:exp10_bandE2}
+\begin{tabular}{lcccc}
+\toprule
+Controller & RMS tracking & Final position & RMS controller & Final estimate \\
+ & error & error & error (estimate) & drift \\
+\midrule
+Pure pursuit only & 176.5 & 294.0 & 179.8 & 7.0 \\
++ $f_\text{known}$ corrector (baseline) & 4.4 & \textbf{4.3} & 1.7 & 3.9 \\
++ DOB corrector & 6.4 & 11.5 & 1.2 & 9.9 \\
++ KNODE corrector & \textbf{4.3} & 7.6 & 1.5 & 6.8 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[t]
+\centering
+\caption{Random patch map: figure-8 (R 1.0 m) ($v_\text{ref}$ = 0.28 m/s, 50 s). Same controller and noisy dead-reckoned feedback for every row; only the corrector's model differs. Errors in cm against ground truth; best corrector in bold.}
+\label{tab:exp10_fig8}
+\begin{tabular}{lcccc}
+\toprule
+Controller & RMS tracking & Final position & RMS controller & Final estimate \\
+ & error & error & error (estimate) & drift \\
+\midrule
+Pure pursuit only & 88.2 & 140.7 & 89.9 & 4.6 \\
++ $f_\text{known}$ corrector (baseline) & 9.4 & 8.2 & 9.5 & 2.7 \\
++ DOB corrector & 9.7 & 6.2 & 10.2 & 3.2 \\
++ KNODE corrector & \textbf{8.3} & \textbf{3.8} & 8.7 & 2.8 \\
+\bottomrule
+\end{tabular}
+\end{table}

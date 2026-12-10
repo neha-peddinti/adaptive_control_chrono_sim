@@ -115,6 +115,8 @@ add_experiment_executable_file(exp8_mpc_shapes)
 target_compile_options(exp8_mpc_shapes PRIVATE -O3)   # MPC rollouts are the bottleneck
 add_experiment_executable_file(exp9_mpc_corrector)
 target_compile_options(exp9_mpc_corrector PRIVATE -O3)
+add_experiment_executable_file(exp10_noisy_compare)
+target_compile_options(exp10_noisy_compare PRIVATE -O3)
 
 # --- baselines (headless lockstep sim driven by the Python baselines/ package) ---
 add_baseline_executable_file(baseline_sim)

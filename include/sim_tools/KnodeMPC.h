@@ -33,6 +33,9 @@ public:
     double tau_v = 0.1, k_v = 1, tau_w = 0.02, k_w = 0.28;
     std::vector<std::string> feats;
     bool use_nn = true;
+    // Constant additive disturbance on s_dot, held over the horizon (set by a
+    // disturbance observer before each solve; zero otherwise).
+    double dist[3] = {0, 0, 0};
 
     void Load(const std::string& path) {
         std::ifstream f(path);
@@ -110,6 +113,7 @@ public:
         d[0] = (k_v * u[0] - s[0]) / tau_v;
         d[1] = -s[1] / tau_v;
         d[2] = (k_w * u[1] - s[2]) / tau_w;
+        for (int j = 0; j < 3; j++) d[j] += dist[j];
         if (!use_nn) return;
         double r[3];
         Residual(s, u, b1, r);
