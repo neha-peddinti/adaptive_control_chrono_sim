@@ -3,12 +3,12 @@
 # Paths come from knode/make_switchback.py (maps/paths/<name>.csv). Same controller and
 # sensing as run_exp10.sh. Finished runs are skipped, so it can be resumed.
 # Usage: scripts/run_exp10_switchback.sh ["switchback_s42 switchbackw_s1 ..."] ["1 0"] [seed=42]
-#                                        [modes="knode dob fknown"] [v=0.28] [parallel=6]
+#                                        [modes="knode dob fknown"] [v=0.28] [parallel=4]
 set -e
 cd "$(dirname "$0")/.."
 source /opt/ros/humble/setup.bash
 source ~/chrono_workspace/install/setup.bash
-PATHS=${1:-switchback_s42}; NOISES=${2:-1}; SEED=${3:-42}; MODES=${4:-"knode dob fknown"}; V=${5:-0.28}; PAR=${6:-6}
+PATHS=${1:-switchback_s42}; NOISES=${2:-1}; SEED=${3:-42}; MODES=${4:-"knode dob fknown"}; V=${5:-0.28}; PAR=${6:-4}
 MODEL=proprio_seed0; GYRO=adis16470
 LOGD=data_collection/logs/run_logs; mkdir -p $LOGD
 PATCH=maps/patch_map_p0.4_s6_seed42.csv
